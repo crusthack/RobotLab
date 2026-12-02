@@ -32,3 +32,10 @@ MUJOCO_LOG.TXT
 .DS_Store
 Thumbs.db
 *:Zone.Identifier
+
+# ---------------------------------------------------------------- YOLO (yolo/)
+# 촬영 데이터와 colcon 빌드 결과는 제외한다. 학습한 모델(cube_vision/models/*.pt)과 보정 파일은 커밋할 수 있다.
+yolo/datasets/
+yolo/build/
+yolo/install/
+yolo/log/
