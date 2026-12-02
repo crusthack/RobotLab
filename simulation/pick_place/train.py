@@ -32,6 +32,54 @@ def _format_seconds(seconds: float) -> str:
     return f"{hours}h {minutes:02d}m {secs:02d}s" if hours else f"{minutes}m {secs:02d}s"
 
 
+DEMO_SEED_START = 100_000       # 평가(0~9)·검증(validation_seed~) Seed와 겹치지 않게
+
+
+def prefill_with_demonstrations(model, n_envs: int, episodes: int, reward_type: str) -> dict:
+    """scripted 정책의 시연을 SAC replay buffer에 넣는다 (탐색만으로는 파지·운반을 찾기 어려움).
+
+    replay buffer는 (n_envs, ...) 단위로 저장하므로 단일 env n_envs개를 같은 박자로 돌린다.
+    성공·실패 회차를 모두 넣는다 (실패 회차도 파지·들어 올림 구간을 담고 있음).
+    """
+    import numpy as np
+    from .scripted import ScriptedPickPlace
+
+    envs = [PickPlaceEnv(reward_type=reward_type) for _ in range(n_envs)]
+    policies = [ScriptedPickPlace(env) for env in envs]
+    next_seed = DEMO_SEED_START
+    observations = []
+    for env, policy in zip(envs, policies):
+        observation, _ = env.reset(seed=next_seed)
+        next_seed += 1
+        policy.reset()
+        observations.append(observation)
+
+    finished = successes = transitions = 0
+    while finished < episodes:
+        actions = np.stack([policy(o) for policy, o in zip(policies, observations)]).astype(np.float32)
+        current = np.stack(observations)
+        next_observations, rewards, dones, infos = [], [], [], []
+        for i, (env, policy) in enumerate(zip(envs, policies)):
+            observation, reward, terminated, truncated, info = env.step(actions[i])
+            next_observations.append(observation)          # 종료 시에도 reset 전 마지막 관측
+            rewards.append(reward)
+            dones.append(terminated or truncated)
+            infos.append({"TimeLimit.truncated": bool(truncated and not terminated)})
+            if terminated or truncated:
+                finished += 1
+                successes += int(info["is_success"])
+                observation, _ = env.reset(seed=next_seed)
+                next_seed += 1
+                policy.reset()
+            observations[i] = observation
+        model.replay_buffer.add(current, np.stack(next_observations), actions,
+                                np.asarray(rewards, dtype=np.float32), np.asarray(dones), infos)
+        transitions += n_envs
+    for env in envs:
+        env.close()
+    return {"episodes": finished, "successes": successes, "transitions": transitions}
+
+
 def main() -> None:
     import torch
     from stable_baselines3 import SAC
@@ -46,6 +94,8 @@ def main() -> None:
     parser.add_argument("--seed", type=int, default=None)
     parser.add_argument("--n-envs", type=int, default=None)
     parser.add_argument("--threads", type=int, default=1, help="torch threads for gradient updates")
+    parser.add_argument("--demo-episodes", type=int, default=None,
+                        help="scripted 시연 회차 수를 replay buffer에 미리 넣음 (기본: config training.demo_episodes)")
     args = parser.parse_args()
 
     config = load_config()
@@ -54,6 +104,7 @@ def main() -> None:
     total_steps = int(args.steps or training["total_timesteps"])
     seed = int(training["seed"] if args.seed is None else args.seed)
     n_envs = int(args.n_envs or training["n_envs"])
+    demo_episodes = int(training.get("demo_episodes", 0) if args.demo_episodes is None else args.demo_episodes)
     torch.set_num_threads(args.threads)
     device = str(training.get("device", "cpu"))
     if device.startswith("cuda") and not torch.cuda.is_available():
@@ -74,7 +125,7 @@ def main() -> None:
     shutil.copyfile(Path(__file__).with_name("reward.py"), run_directory / "reward_used.py")
     (run_directory / "run_effective.yaml").write_text(yaml.safe_dump({
         "reward_type": reward_type, "total_timesteps": total_steps, "seed": seed,
-        "n_envs": n_envs, "environment_version": ENVIRONMENT_VERSION,
+        "n_envs": n_envs, "demo_episodes": demo_episodes, "environment_version": ENVIRONMENT_VERSION,
     }, sort_keys=False), encoding="utf-8")
 
     env = make_vec_env(
@@ -140,6 +191,14 @@ def main() -> None:
         seed=seed, device=device, verbose=1,
     )
     model.environment_version = ENVIRONMENT_VERSION
+    demonstrations = None
+    if demo_episodes > 0:
+        demo_started = time.monotonic()
+        print(f"Collecting {demo_episodes} scripted demonstration episodes...", flush=True)
+        demonstrations = prefill_with_demonstrations(model, n_envs, demo_episodes, reward_type)
+        print(f"Demonstrations: {demonstrations['successes']}/{demonstrations['episodes']} success, "
+              f"{demonstrations['transitions']} transitions | {_format_seconds(time.monotonic() - demo_started)}",
+              flush=True)
     progress = ProgressAndValidation()
     callbacks = CallbackList([
         progress,
@@ -161,6 +220,7 @@ def main() -> None:
             "steps_per_second": model.num_timesteps / max(elapsed, 1e-9),
             "gradient_updates": int(model._n_updates),
             "best_validation": {"success_rate": progress.best[0], "mean_stage": progress.best[1]},
+            "demonstrations": demonstrations,
         }
         (run_directory / "metrics.json").write_text(json.dumps(metrics, indent=2), encoding="utf-8")
         print(f"Saved: {run_directory / 'policy_final.zip'} | time {_format_seconds(elapsed)}")

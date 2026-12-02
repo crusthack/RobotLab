@@ -35,12 +35,25 @@ term_project/
 ## 설치
 
 ```bash
-cd term_project
+cd simulation
 python3 -m venv .venv && source .venv/bin/activate
-pip install torch==2.9.1 --index-url https://download.pytorch.org/whl/cpu   # GPU 없음
+
+# torch: 둘 중 하나만 설치 (requirements.txt보다 먼저)
+pip install torch==2.9.1 --index-url https://download.pytorch.org/whl/cpu     # CPU 전용 (GPU 없음)
+pip install torch==2.9.1 --index-url https://download.pytorch.org/whl/cu128   # NVIDIA GPU
+
 pip install -r requirements.txt
 python -m pytest -q
 ```
+
+**GPU로 학습하기**
+
+1. `nvidia-smi`가 동작하는지 확인합니다. 오른쪽 위의 `CUDA Version`이 12.8 이상이어야 합니다. 12.6~12.7이면 위 주소를 `cu126`으로 바꾸고, 그보다 낮으면 드라이버를 업데이트합니다. CUDA Toolkit은 따로 설치할 필요가 없습니다.
+2. 이미 CPU 버전이 깔려 있으면 `pip uninstall -y torch` 후 GPU 버전을 설치합니다. Windows에서 `pip install -r requirements.txt`만 하면 CPU 버전이 설치됩니다.
+3. `python -c "import torch; print(torch.__version__, torch.cuda.is_available())"` → `2.9.1+cu128 True`가 나오는지 확인합니다.
+4. `config.yaml`에서 `training.device: cuda`로 바꿉니다. 학습 시작 시 `Using cuda device`가 출력되면 정상입니다. CUDA를 못 찾으면 `train.py`가 에러를 내고 멈춥니다.
+
+네트워크가 작아서(MLP 256×256) GPU를 써도 학습 속도는 시뮬레이션(CPU) 속도에 크게 좌우됩니다.
 
 ## 실행
 

@@ -26,6 +26,7 @@ IK_JOINTS = (PAN, LIFT, ELBOW, WRIST_FLEX)
 QUARTER_TURN = 0.5 * np.pi
 ROLL_SAMPLES = 1200             # wrist_roll 정렬 해 탐색 격자 (~0.27°)
 ROLL_DISTANCE_PENALTY = 0.02    # 수평도 대비 현재 각도와의 거리 가중치 (1/rad)
+IK_CONVERGED_RAD = 1.0e-5       # solve_ik 조기 종료: 관절 갱신량이 이보다 작으면 수렴
 
 
 def wrap_quarter(angle: float) -> float:
@@ -267,7 +268,12 @@ class ArmController:
             dq += cfg.orientation_weight * null @ (
                 jr_null.T @ np.linalg.solve(jr_null @ jr_null.T + 0.05 ** 2 * eye3, axis_error - jr @ dq)
             )
-            q = np.clip(q + np.clip(dq, -0.12, 0.12), self._ik_range[:, 0], self._ik_range[:, 1])
+            updated = np.clip(q + np.clip(dq, -0.12, 0.12), self._ik_range[:, 0], self._ik_range[:, 1])
+            converged = float(np.max(np.abs(updated - q))) < IK_CONVERGED_RAD
+            q = updated
+            # 목표가 한 step(≤8 mm) 거리라 보통 3회 안에 수렴한다. 이후 반복은 같은 해를 다시 계산할 뿐.
+            if converged:
+                break
         return q, error_norm
 
     def _aligned_roll(self, cube_yaw: float) -> float:

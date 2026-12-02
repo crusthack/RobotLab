@@ -93,6 +93,7 @@ training:
   validation_interval: 50000
   validation_episodes: 20
   validation_seed: 50000
+  demo_episodes: 100             # scripted 시연을 replay buffer에 미리 넣음 (0 = 끔, train.py --demo-episodes)
 
 evaluation:
   seeds: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]   # 제출 영상: Seed 0~9
