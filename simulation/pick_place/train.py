@@ -55,6 +55,12 @@ def main() -> None:
     seed = int(training["seed"] if args.seed is None else args.seed)
     n_envs = int(args.n_envs or training["n_envs"])
     torch.set_num_threads(args.threads)
+    device = str(training.get("device", "cpu"))
+    if device.startswith("cuda") and not torch.cuda.is_available():
+        # SB3는 이 경우 경고 없이 CPU로 바꿔 버리므로 여기서 멈춘다.
+        parser.error(f"device={device} 이지만 torch가 CUDA를 못 찾습니다 "
+                     f"(torch {torch.__version__}, 빌드 CUDA={torch.version.cuda}). "
+                     "CUDA 빌드 torch 설치와 NVIDIA 드라이버를 확인하세요.")
 
     run_name = args.run_name or f"{reward_type}_{datetime.now():%Y%m%d_%H%M%S}"
     if Path(run_name).name != run_name or run_name in (".", "..", "latest"):
@@ -131,7 +137,7 @@ def main() -> None:
         gradient_steps=int(training["gradient_steps"]),
         policy_kwargs={"net_arch": list(training["network_architecture"])},
         tensorboard_log=str(run_directory / "tensorboard"),
-        seed=seed, device=str(training.get("device", "cpu")), verbose=1,
+        seed=seed, device=device, verbose=1,
     )
     model.environment_version = ENVIRONMENT_VERSION
     progress = ProgressAndValidation()
