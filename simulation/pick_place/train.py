@@ -170,7 +170,7 @@ def main() -> None:
             self.logger.record("validation/mean_stage", mean_stage)
             rate = self.num_timesteps / max(elapsed, 1e-9)
             print(f"[{self.num_timesteps}/{total_steps}] validation success={summary['success_rate']:.0%} "
-                  f"mean_stage={mean_stage:.2f} | elapsed {_format_seconds(elapsed)} "
+                  f"mean_stage={mean_stage:.2f} | updates={self.model._n_updates} | elapsed {_format_seconds(elapsed)} "
                   f"ETA {_format_seconds((total_steps - self.num_timesteps) / max(rate, 1e-9))}", flush=True)
             self.validation_seconds += time.monotonic() - started
             return True

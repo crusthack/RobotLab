@@ -86,7 +86,8 @@ training:
   tau: 0.005
   ent_coef: auto
   train_freq: 1
-  gradient_steps: 1
+  gradient_steps: -1             # -1 = 모은 transition 수만큼 업데이트 (n_envs=8이면 step마다 8회, 업데이트:데이터 = 1:1).
+                                 # 1이면 8 transition당 1회뿐이라 1M step에 업데이트 125k회 (학습이 매우 느림)
   network_architecture: [256, 256]
   log_interval: 10
   checkpoint_frequency: 50000
