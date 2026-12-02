@@ -19,13 +19,15 @@ term_project/
 │   ├── scene.py             # MuJoCo 핸들, base_link 변환, 큐브 꼭짓점, 접촉 분류
 │   ├── controller.py        # action → grasp point 목표 → IK → 관절·그리퍼 명령   (실물 공유)  [황진섭]
 │   ├── judge.py             # 성공·실패 판정 상태기계                               
-│   ├── observation.py       # 26차원 관측
+│   ├── perception.py        # 큐브 인식: 탑 카메라 모델(시뮬) + 추정기(시뮬·실물 공통)
+│   ├── observation.py       # 26차원 관측 (실물 센서로 계산 가능한 값만)
 │   ├── reward.py            # baseline / shaped 보상                               
 │   ├── env.py               # gymnasium.Env (위 모듈 조합)                          
 │   ├── scripted.py          # 규칙 기반 pick-place (RL 아님, 환경 검증용)
 │   ├── train.py             # SAC 학습                                              
 │   ├── evaluate.py          # Seed 0~9 평가 → CSV/JSON
-│   └── record_video.py      # 제출용 10회 영상
+│   ├── record_video.py      # 제출용 10회 영상
+│   └── view.py              # 실시간 뷰어 (WSLg)
 ├── tests/                   # pytest: 판정 단위 테스트, 환경 계약 테스트
 └── outputs/                 # 학습·평가 결과 (git 제외)
 ```
@@ -48,6 +50,7 @@ python -m pick_place.train --run-name shaped_s13            # reward.type=shaped
 python -m pick_place.train --reward baseline --run-name baseline_s13
 python -m pick_place.evaluate --run shaped_s13 --model best # Seed 0~9
 python -m pick_place.record_video --run shaped_s13 --model best --with-top-inset
+python -m pick_place.view --scripted --seeds 0-9              # 실시간 창으로 보기 (WSLg OK)
 ```
 
 **WSL에서 렌더링이 줄무늬로 깨지는 경우**:
@@ -61,8 +64,9 @@ python -m pick_place.record_video --run shaped_s13 --model best --with-top-inset
 | 제어 주기 | 2 ms × 25 = 50 ms (20 Hz), 물리 시간 30 s = 600 step |
 | Action (4) | grasp point XYZ 이동 (±8, ±8, ±6 mm) + 그리퍼 열기/닫기 (>0 닫기) |
 | 손목 (규칙) | wrist_flex: IK 2순위(null-space)로 접근축 35° 기울기 유지 / wrist_roll: 그리퍼가 열려 있을 때 큐브 yaw에 jaw를 90° 주기로 정렬, 닫으면 고정 |
-| Observation (26) | 관절 6, grasp point xyz, 그리퍼 개도, 큐브 xyz, sin/cos(4·yaw), 큐브−손, 목표−큐브 xy, 큐브 밑면 높이, 파지 추정, 직전 action |
-| 파지 추정 | 닫기 명령인데 그리퍼가 끝까지 닫히지 못함 (실물에서도 서보 각도로 계산 가능) |
+| Observation (26) | 관절 6, grasp point xyz, 그리퍼 개도, 큐브 xyz, sin/cos(4·yaw), 큐브−손, 목표−큐브 xy, 마지막 검출 후 경과 시간, 파지 추정, 직전 action. 큐브 값은 모두 perception 추정값 |
+| 큐브 인식 (`perception.py`) | 탑 카메라 모델: 10 Hz, 지연 0.1 s, 위치 노이즈 2 mm, yaw 3°, 에피소드별 보정 오차, 검출 실패 5 %, 로봇 팔에 가려짐(광선 판정). 추정기: 놓여 있으면 작업면 높이, 잡고 있으면 grasp point를 따라감. `perception.mode: ideal`이면 실제 상태 그대로 |
+| 파지 추정 | 닫기 완료 후 그리퍼 서보 부하가 1.0 N·m 초과(3 step 연속)면 시작, 0.3 N·m 미만이면 해제. 실물에서는 STS3215 present load |
 | Reward | `baseline`: 거리 기반 / `shaped`: 접근→파지→들기→운반→배치 단계값 (max-stage) |
 
 ### 성공 판정 (`judge.py`)

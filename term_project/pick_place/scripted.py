@@ -4,6 +4,7 @@
     python -m pick_place.scripted --seeds 0-49
 
 정책 학습 전에 이 스크립트가 성공해야 환경(그리퍼 마찰, grasp offset, 판정)이 맞다고 볼 수 있다.
+큐브 위치는 정책과 같은 perception 추정값만 쓰므로, 실물에서 인식·보정·제어를 RL과 분리해 검증할 때도 쓴다.
 시연 데이터(replay buffer 초기화)를 만들 때도 쓸 수 있다.
 """
 
@@ -38,7 +39,7 @@ class ScriptedPickPlace:
     def __call__(self, _observation=None) -> np.ndarray:
         env = self.env
         grasp = env.controller.grasp_point()
-        cube = env.scene.cube_position()
+        cube = env.cube_estimate().xyz                   # 실제 상태가 아니라 perception 추정값 (실물과 같은 조건)
         goal = env._goal_xyz
         cube_center_z = env.scene.surface_z + env.scene.cube_half[2]
         self.counter += 1

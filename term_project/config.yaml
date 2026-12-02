@@ -45,7 +45,21 @@ task:
     open_rad: 0.60               # '완전 해제' 기준 각도
     closed_rad: -0.10            # 닫기 명령 목표 (큐브에 막혀 이보다 덜 닫힘)
     max_delta_rad: 0.15          # step당 그리퍼 목표 변화량
-    grasp_detect_margin_rad: 0.08
+    grasp_detect_force: 1.0      # 파지 추정 시작: 닫기 완료 후 그리퍼 서보 부하(N·m)가 이보다 큼 (한계 3.35)
+    grasp_confirm_steps: 3       #   위 조건이 연속으로 이만큼 step 유지되면 파지로 판단
+    grasp_release_force: 0.3     # 파지 추정 해제: 부하가 이보다 작아짐 (빈 그리퍼는 약 0)
+
+  perception:                    # 정책이 보는 큐브 관측 (실물 탑 카메라 흉내). 판정·보상은 실제 상태 사용
+    mode: realistic              # realistic | ideal (ideal = 실제 상태 그대로, 디버깅용)
+    camera: top_view
+    period_s: 0.10               # 검출 주기 (10 Hz)
+    latency_s: 0.10              # 촬영 -> 검출 결과 도착 지연
+    xy_noise_m: 0.002            # 검출마다 독립인 위치 노이즈 (표준편차)
+    yaw_noise_rad: 0.05          # 약 3°
+    xy_bias_m: 0.0015            # 에피소드마다 고정되는 보정 오차 (표준편차)
+    dropout: 0.05                # 보이는데도 검출을 놓칠 확률
+    min_visible_points: 3        # 윗면 5점 중 카메라에서 보여야 하는 점 수 (미만이면 가려짐)
+    age_scale_s: 1.0             # 관측의 '마지막 검출 후 경과 시간' 정규화 (이 값에서 1.0)
 
   judge:
     lift_height_m: 0.005         # 밑면 최저점이 작업면 위 5 mm 이상이면 '들어 올림'

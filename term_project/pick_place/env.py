@@ -2,7 +2,9 @@
 
     reset(seed)  -> 큐브를 X [0.270, 0.330], Y [-0.060, 0.060], yaw [-pi, pi]에 배치
     step(action) -> controller가 관절 목표 계산 -> frame_skip 만큼 물리 계산
-                 -> judge 판정 -> reward / observation
+                 -> 큐브 인식(perception) 갱신 -> judge 판정 -> reward / observation
+
+정책 관측은 perception의 큐브 추정값만 쓰고 (실물과 같은 정보), 판정·보상은 실제 상태를 쓴다.
 
 종료: judge.success 또는 judge.failure -> terminated, 물리 시간 30 s -> truncated.
 """
@@ -22,6 +24,7 @@ from . import ENVIRONMENT_VERSION
 from .controller import ArmController, ControlConfig
 from .judge import JudgeConfig, JudgeResult, JudgeSnapshot, PickPlaceJudge
 from .observation import ObservationBuilder
+from .perception import CubeEstimate, CubeTracker, PerceptionConfig, SimTopCameraDetector
 from .reward import get_reward_function
 from .scene import GRIPPER, WRIST_ROLL, Scene, project_directory
 
@@ -59,6 +62,10 @@ class PickPlaceEnv(gym.Env):
         self.scene = Scene(model_path, surface_z=task["surface_z_m"])
         self.controller = ArmController(self.scene, ControlConfig.from_config(task))
         self.judge = PickPlaceJudge(JudgeConfig.from_config(task))
+        self.perception_config = PerceptionConfig.from_config(task)
+        self.detector = SimTopCameraDetector(self.scene, self.perception_config)
+        self.tracker = CubeTracker(task["surface_z_m"], float(self.scene.cube_half[2]))
+        self._cube_estimate = self.tracker.estimate
         self.reward_type = reward_type or self.full_config["reward"]["type"]
         self._reward_function = get_reward_function(self.reward_type)
 
@@ -77,7 +84,8 @@ class PickPlaceEnv(gym.Env):
         self.metadata = dict(self.metadata, render_fps=max(1, round(1.0 / self.control_dt)))
 
         self._observation_builder = ObservationBuilder(
-            self.scene.joint_range, task["workspace"], task["goal"]["center_xy"]
+            self.scene.joint_range, task["workspace"], task["goal"]["center_xy"],
+            age_scale_s=self.perception_config.age_scale_s,
         )
         self.observation_space = self._observation_builder.space
         self.action_space = spaces.Box(low=-1.0, high=1.0, shape=(4,), dtype=np.float32)
@@ -113,6 +121,10 @@ class PickPlaceEnv(gym.Env):
         self.controller.reset(self._ready_qpos)
         self.judge.reset()
         self._judge_result = self.judge.update(self._snapshot())
+        first_detection = self.detector.reset(self.np_random)
+        self._cube_estimate = self.tracker.reset(first_detection)
+        if self.perception_config.mode == "ideal":
+            self._cube_estimate = self._true_cube_estimate()
         self._previous_action[:] = 0.0
         self._elapsed_steps = 0
         self._start_pose = pose.copy()
@@ -135,6 +147,8 @@ class PickPlaceEnv(gym.Env):
             mujoco.mj_step(s.model, s.data)
         mujoco.mj_forward(s.model, s.data)
         self._elapsed_steps += 1
+        self.controller.update_grasp_estimate()
+        self._update_cube_estimate()
 
         contacts = s.contacts()
         result = self.judge.update(self._snapshot(contacts))
@@ -155,8 +169,25 @@ class PickPlaceEnv(gym.Env):
 
     # ------------------------------------------------------------------ helpers
     def observed_cube_yaw(self) -> float:
-        """정책·손목 정렬에 쓰는 큐브 yaw. 실물에서는 카메라 검출값으로 대체."""
-        return self.scene.cube_yaw()
+        """정책·손목 정렬에 쓰는 큐브 yaw (perception 추정값)."""
+        return self._cube_estimate.yaw
+
+    def cube_estimate(self) -> CubeEstimate:
+        """정책이 아는 큐브 상태 (scripted 정책도 이것만 쓴다)."""
+        return self._cube_estimate
+
+    def _update_cube_estimate(self) -> None:
+        if self.perception_config.mode == "ideal":
+            self._cube_estimate = self._true_cube_estimate()
+            return
+        now = float(self.scene.data.time)
+        detection = self.detector.detect(now)
+        self._cube_estimate = self.tracker.update(
+            now, detection, self.controller.grasp_estimate(), self.controller.grasp_point())
+
+    def _true_cube_estimate(self) -> CubeEstimate:
+        return CubeEstimate(xyz=self.scene.cube_position().copy(), yaw=self.scene.cube_yaw(),
+                            visible=True, held=self.controller.grasp_estimate(), age=0.0)
 
     def _positions(self) -> dict[str, np.ndarray]:
         return {
@@ -184,9 +215,9 @@ class PickPlaceEnv(gym.Env):
             joint_qpos=s.joint_positions(),
             grasp_point=c.grasp_point(),
             gripper_opening=c.gripper_opening(),
-            cube_xyz=s.cube_position(),
-            cube_yaw=self.observed_cube_yaw(),
-            cube_bottom_height=self._judge_result.bottom_height,
+            cube_xyz=self._cube_estimate.xyz,
+            cube_yaw=self._cube_estimate.yaw,
+            cube_estimate_age=self._cube_estimate.age,
             grasp_estimate=c.grasp_estimate(),
             previous_action=self._previous_action,
         )
@@ -210,6 +241,9 @@ class PickPlaceEnv(gym.Env):
             "gripper_qpos": float(s.data.qpos[s.qpos_addr[GRIPPER]]),
             "wrist_roll_qpos": float(s.data.qpos[s.qpos_addr[WRIST_ROLL]]),
             "grasp_estimate": bool(c.grasp_estimate()),
+            "gripper_load": float(c.gripper_load()),
+            "cube_estimate": self._cube_estimate.as_dict(),
+            "cube_estimate_error_m": float(np.linalg.norm(self._cube_estimate.xyz - s.cube_position())),
             "ik_error": float(control.ik_error) if control else 0.0,
             "ik_rejected": bool(control.ik_rejected) if control else False,
             "robot_floor_contact": bool(contacts.robot_floor) if contacts else False,

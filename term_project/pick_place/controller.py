@@ -10,6 +10,7 @@ Action (4D, [-1, 1]):
 정책이 다루지 않는 자유도는 규칙으로 정한다.
     wrist_flex : IK의 2순위 목표(null-space)로 접근축 기울기를 target_tilt_deg에 맞춤
     wrist_roll : 그리퍼가 열려 있는 동안 관측된 큐브 yaw에 jaw 방향을 정렬, 닫히면 고정
+                 (정렬 해 중 닫힘축이 가장 수평인 것 — _aligned_roll 참고)
 """
 
 from __future__ import annotations
@@ -23,6 +24,8 @@ from .scene import ELBOW, GRIPPER, LIFT, PAN, WRIST_FLEX, WRIST_ROLL, Scene
 
 IK_JOINTS = (PAN, LIFT, ELBOW, WRIST_FLEX)
 QUARTER_TURN = 0.5 * np.pi
+ROLL_SAMPLES = 1200             # wrist_roll 정렬 해 탐색 격자 (~0.27°)
+ROLL_DISTANCE_PENALTY = 0.02    # 수평도 대비 현재 각도와의 거리 가중치 (1/rad)
 
 
 def wrap_quarter(angle: float) -> float:
@@ -45,7 +48,9 @@ class ControlConfig:
     gripper_open_rad: float
     gripper_closed_rad: float
     gripper_max_delta_rad: float
-    grasp_detect_margin_rad: float
+    grasp_detect_force: float
+    grasp_confirm_steps: int
+    grasp_release_force: float
     roll_tracking: bool = True
 
     @classmethod
@@ -65,7 +70,9 @@ class ControlConfig:
             gripper_open_rad=float(gripper["open_rad"]),
             gripper_closed_rad=float(gripper["closed_rad"]),
             gripper_max_delta_rad=float(gripper["max_delta_rad"]),
-            grasp_detect_margin_rad=float(gripper["grasp_detect_margin_rad"]),
+            grasp_detect_force=float(gripper["grasp_detect_force"]),
+            grasp_confirm_steps=int(gripper["grasp_confirm_steps"]),
+            grasp_release_force=float(gripper["grasp_release_force"]),
             roll_tracking=bool(control.get("roll_tracking", True)),
         )
 
@@ -92,6 +99,9 @@ class ArmController:
         self.gripper_ctrl = 0.0
         self.roll_target = 0.0
         self.close_command = False
+        self._grasp_steps = 0
+        self._grasped = False
+        self._closing_sign = float(np.sign(config.gripper_closed_rad - config.gripper_open_rad))
 
     # ------------------------------------------------------------- geometry
     def _gripper_axes(self) -> tuple[np.ndarray, np.ndarray]:
@@ -136,16 +146,41 @@ class ArmController:
         q = float(self.scene.data.qpos[self.scene.qpos_addr[GRIPPER]])
         return (not self.close_command) and q >= self.cfg.gripper_open_rad - tolerance_rad
 
+    def gripper_load(self) -> float:
+        """그리퍼 서보가 닫는 방향으로 내는 힘 (N·m). 실물에서는 STS3215 present load 읽기값."""
+        force = float(self.scene.data.actuator_force[self.scene.actuator_ids[GRIPPER]])
+        return self._closing_sign * force
+
     def grasp_estimate(self) -> bool:
-        """실물에서도 얻을 수 있는 파지 추정: 닫기 명령인데 jaw가 끝까지 닫히지 못함."""
-        q = float(self.scene.data.qpos[self.scene.qpos_addr[GRIPPER]])
-        return self.close_command and q > self.cfg.gripper_closed_rad + self.cfg.grasp_detect_margin_rad
+        """실물에서도 얻을 수 있는 파지 추정: 닫기 명령이 끝까지 들어갔는데도 그리퍼 서보가
+        닫는 방향으로 큰 부하를 계속 냄 (큐브에 막힘).
+
+        각도로는 구분이 안 된다: 큐브를 잡았을 때(약 -0.09 rad)와 빈 그리퍼(-0.10 rad)의
+        차이가 0.01 rad뿐이다. 부하는 잡고 있는 동안 0.7~3.35 N·m, 빈 그리퍼는 거의 0이므로
+        시작(grasp_detect_force)과 해제(grasp_release_force) 기준을 나눈 히스테리시스로 판단한다.
+        """
+        return self._grasped
+
+    def update_grasp_estimate(self) -> None:
+        """Call once per control step, after the physics step."""
+        command_done = self.close_command and abs(self.gripper_ctrl - self.cfg.gripper_closed_rad) < 1.0e-9
+        load = self.gripper_load()
+        if not command_done:
+            self._grasped, self._grasp_steps = False, 0
+        elif self._grasped:
+            self._grasped = load > self.cfg.grasp_release_force
+        else:
+            self._grasp_steps = self._grasp_steps + 1 if load > self.cfg.grasp_detect_force else 0
+            if self._grasp_steps >= self.cfg.grasp_confirm_steps:
+                self._grasped, self._grasp_steps = True, 0
 
     # ------------------------------------------------------------- lifecycle
     def reset(self, qpos: np.ndarray) -> None:
         self.gripper_ctrl = float(qpos[GRIPPER])
         self.roll_target = float(qpos[WRIST_ROLL])
         self.close_command = False
+        self._grasp_steps = 0
+        self._grasped = False
 
     def apply(self, action: np.ndarray, cube_yaw: float) -> ControlInfo:
         """Write actuator targets into scene.data.ctrl for one control step."""
@@ -236,20 +271,38 @@ class ArmController:
         return q, error_norm
 
     def _aligned_roll(self, cube_yaw: float) -> float:
-        """wrist_roll that puts the jaw-closing axis on a cube face normal."""
+        """wrist_roll that puts the jaw-closing axis on a cube face normal.
+
+        큐브는 90도마다 같아 보이므로 정렬되는 roll이 여러 개 있다. 그중 닫힘축이
+        가장 수평인 것(팔 평면에 수직인 좌우 방향)을 고른다. 접근축이 기울어져 있어
+        닫힘축이 팔 평면 안(앞뒤)에 놓이면 fixed jaw 끝이 grasp point보다 ~24 mm 아래로
+        내려가, 큐브 중심 높이까지 내려가기 전에 큐브 윗면·작업면에 먼저 닿는다.
+        """
         s = self.scene
+        to_base = s.base_rotation().T
         rotation = s.data.site_xmat[s.eef_site].reshape(3, 3)
-        closing = s.base_rotation().T @ (rotation @ self._closing_local)
-        if np.hypot(closing[0], closing[1]) < 0.2:
-            return self.roll_target
-        roll_axis = s.base_rotation().T @ s.data.xaxis[s.joint_ids[WRIST_ROLL]]
-        gain = float(roll_axis[2])  # rotation about the roll axis turns XY angles by gain*delta
-        if abs(gain) < 0.3:
-            return self.roll_target
-        error = wrap_quarter(cube_yaw - np.arctan2(closing[1], closing[0]))
+        closing = to_base @ (rotation @ self._closing_local)
+        axis = to_base @ s.data.xaxis[s.joint_ids[WRIST_ROLL]]
+        axis /= np.linalg.norm(axis)
         current = float(s.data.qpos[s.qpos_addr[WRIST_ROLL]])
-        candidates = [current + (error + k * QUARTER_TURN) / gain for k in range(-3, 4)]
-        feasible = [c for c in candidates if self._roll_range[0] <= c <= self._roll_range[1]]
-        if not feasible:
+
+        # 닫힘축을 roll 축 기준으로 회전시켜 (Rodrigues) 관절 범위 전체를 표본화
+        rolls = np.linspace(self._roll_range[0], self._roll_range[1], ROLL_SAMPLES)
+        delta = (rolls - current)[:, None]
+        closings = (closing * np.cos(delta) + np.cross(axis, closing) * np.sin(delta)
+                    + axis * float(axis @ closing) * (1.0 - np.cos(delta)))
+        heading = np.arctan2(closings[:, 1], closings[:, 0])
+        error = np.mod(cube_yaw - heading + 0.25 * np.pi, QUARTER_TURN) - 0.25 * np.pi
+
+        # 정렬 오차의 영점 (±45° 경계에서 생기는 불연속 점프는 제외)
+        crossing = np.flatnonzero((np.sign(error[:-1]) != np.sign(error[1:]))
+                                  & (np.abs(error[:-1] - error[1:]) < 0.25 * np.pi))
+        horizontal = np.hypot(closings[crossing, 0], closings[crossing, 1])
+        crossing, horizontal = crossing[horizontal >= 0.2], horizontal[horizontal >= 0.2]
+        if crossing.size == 0:
             return self.roll_target
-        return min(feasible, key=lambda c: abs(c - current))
+        fraction = error[crossing] / (error[crossing] - error[crossing + 1])
+        roots = rolls[crossing] + fraction * (rolls[crossing + 1] - rolls[crossing])
+        # 가장 수평인 해, 비슷하면 현재 각도에 가까운 해 (매 step 해가 바뀌어 떨리는 것 방지)
+        score = horizontal - ROLL_DISTANCE_PENALTY * np.abs(roots - current)
+        return float(roots[int(np.argmax(score))])
