@@ -92,10 +92,11 @@ training:
   network_architecture: [256, 256]
   log_interval: 10
   checkpoint_frequency: 50000
-  validation_interval: 50000
-  validation_episodes: 20
+  validation_interval: 100000         # 50회 x 10번 = 이전(20회 x 20번)과 비슷한 검증 시간
+  validation_episodes: 50             # 20회는 표준오차 ±8%p라 policy_best가 운으로 뽑힘
   validation_seed: 50000
-  demo_episodes: 100             # scripted 시연을 replay buffer에 미리 넣음 (0 = 끔, train.py --demo-episodes)
+  demo_episodes: 300             # scripted 시연을 replay buffer에 미리 넣음 (0 = 끔, train.py --demo-episodes)
+                                 # v2 환경에서 scripted 성공률 ~95%. 100회(~3%)면 1M 버퍼에 묻힘
 
 evaluation:
   seeds: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]   # 제출 영상: Seed 0~9
