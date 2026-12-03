@@ -142,7 +142,8 @@ class PickPlaceEnv(gym.Env):
         s = self.scene
 
         before = self._positions()
-        control = self.controller.apply(action, cube_yaw=self.observed_cube_yaw())
+        control = self.controller.apply(action, cube_yaw=self.observed_cube_yaw(),
+                                        cube_xyz=self._cube_estimate.xyz)
         for _ in range(self._frame_skip):
             mujoco.mj_step(s.model, s.data)
         mujoco.mj_forward(s.model, s.data)

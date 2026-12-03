@@ -9,8 +9,11 @@ Action (4D, [-1, 1]):
 
 정책이 다루지 않는 자유도는 규칙으로 정한다.
     wrist_flex : IK의 2순위 목표(null-space)로 접근축 기울기를 target_tilt_deg에 맞춤
-    wrist_roll : 그리퍼가 열려 있는 동안 관측된 큐브 yaw에 jaw 방향을 정렬, 닫히면 고정
-                 (정렬 해 중 닫힘축이 가장 수평인 것 — _aligned_roll 참고)
+    wrist_roll : 그리퍼가 열려 있는 동안 관측된 큐브 yaw에 jaw 방향을 정렬, 닫으면 고정
+                 (정렬 해 중 닫힘축이 가장 수평인 것 — _aligned_roll 참고).
+                 한 번 닫은 뒤에는 그리퍼가 완전히 열리고 jaw가 큐브에서 떨어질 때까지 고정을 유지한다.
+                 놓는 순간 바로 정렬을 재개하면 jaw가 큐브를 문 채 손목이 돌아 큐브를 10 mm 넘게 밀어낸다
+                 (손 안에서 돌아간 큐브 yaw와 파지 전 관측 yaw가 다르기 때문).
 """
 
 from __future__ import annotations
@@ -53,6 +56,8 @@ class ControlConfig:
     grasp_confirm_steps: int
     grasp_release_force: float
     roll_tracking: bool = True
+    roll_clear_height_m: float = 0.025      # grasp point가 큐브 중심보다 이만큼 위면 jaw가 큐브와 떨어진 것으로 봄
+    roll_clear_radius_m: float = 0.04       # 또는 수평 거리가 이만큼 이상
 
     @classmethod
     def from_config(cls, task: dict) -> "ControlConfig":
@@ -75,6 +80,8 @@ class ControlConfig:
             grasp_confirm_steps=int(gripper["grasp_confirm_steps"]),
             grasp_release_force=float(gripper["grasp_release_force"]),
             roll_tracking=bool(control.get("roll_tracking", True)),
+            roll_clear_height_m=float(control.get("roll_clear_height_m", 0.025)),
+            roll_clear_radius_m=float(control.get("roll_clear_radius_m", 0.04)),
         )
 
 
@@ -100,6 +107,7 @@ class ArmController:
         self.gripper_ctrl = 0.0
         self.roll_target = 0.0
         self.close_command = False
+        self._roll_hold = False         # 닫은 뒤 jaw가 큐브에서 떨어질 때까지 wrist_roll 고정
         self._grasp_steps = 0
         self._grasped = False
         self._closing_sign = float(np.sign(config.gripper_closed_rad - config.gripper_open_rad))
@@ -180,11 +188,23 @@ class ArmController:
         self.gripper_ctrl = float(qpos[GRIPPER])
         self.roll_target = float(qpos[WRIST_ROLL])
         self.close_command = False
+        self._roll_hold = False
         self._grasp_steps = 0
         self._grasped = False
 
-    def apply(self, action: np.ndarray, cube_yaw: float) -> ControlInfo:
-        """Write actuator targets into scene.data.ctrl for one control step."""
+    def jaws_clear_of(self, cube_xyz: np.ndarray | None) -> bool:
+        """jaw가 큐브를 건드리지 않을 만큼 떨어져 있는가 (큐브 위치를 모르면 True)."""
+        if cube_xyz is None:
+            return True
+        offset = self.grasp_point() - np.asarray(cube_xyz, dtype=np.float64)
+        return bool(offset[2] >= self.cfg.roll_clear_height_m
+                    or np.hypot(offset[0], offset[1]) >= self.cfg.roll_clear_radius_m)
+
+    def apply(self, action: np.ndarray, cube_yaw: float, cube_xyz: np.ndarray | None = None) -> ControlInfo:
+        """Write actuator targets into scene.data.ctrl for one control step.
+
+        cube_xyz: 관측된 큐브 위치 (base). 주면 jaw가 큐브 가까이 있는 동안 wrist_roll을 고정한다.
+        """
         cfg, s = self.cfg, self.scene
         action = np.clip(np.asarray(action, dtype=np.float64), -1.0, 1.0)
         info = ControlInfo()
@@ -196,8 +216,14 @@ class ArmController:
         self.gripper_ctrl += float(np.clip(goal - self.gripper_ctrl,
                                            -cfg.gripper_max_delta_rad, cfg.gripper_max_delta_rad))
 
-        # Wrist roll: track cube yaw only while the gripper is open.
-        if cfg.roll_tracking and not self.close_command:
+        # Wrist roll: track cube yaw while the gripper is open. After a close command, hold it until
+        # the gripper is fully open again and the jaws are clear of the cube (놓는 중이거나 막 놓은
+        # 큐브 옆에서 손목을 돌리면 jaw가 큐브를 밀어낸다).
+        if self.close_command:
+            self._roll_hold = True
+        elif self._roll_hold and self.gripper_fully_open() and self.jaws_clear_of(cube_xyz):
+            self._roll_hold = False
+        if cfg.roll_tracking and not self.close_command and not self._roll_hold:
             desired = self._aligned_roll(cube_yaw)
             self.roll_target += float(np.clip(desired - self.roll_target,
                                               -cfg.max_joint_delta_rad, cfg.max_joint_delta_rad))

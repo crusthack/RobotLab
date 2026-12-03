@@ -54,3 +54,17 @@ def test_thirty_second_physical_time_limit(env):
     assert truncated and info["termination_reason"] == "timeout"
     assert info["sim_time"] == pytest.approx(30.0, abs=1e-6)
     assert steps == round(30.0 / env.control_dt)
+
+
+def test_wrist_roll_held_after_close_until_jaws_clear(env):
+    """놓는 동안 손목이 돌면 jaw가 큐브를 밀어내므로, 닫은 뒤에는 jaw가 큐브에서 떨어질 때까지 roll 고정."""
+    env.reset(seed=0)
+    c = env.controller
+    near = c.grasp_point() - np.array([0.0, 0.0, 0.01])     # jaw 바로 아래 큐브
+    far = c.grasp_point() - np.array([0.0, 0.0, 0.05])      # 충분히 아래 (clear height 이상)
+    c.apply(np.array([0.0, 0.0, 0.0, 1.0]), cube_yaw=0.3, cube_xyz=near)
+    held = c.roll_target
+    c.apply(np.array([0.0, 0.0, 0.0, -1.0]), cube_yaw=0.3, cube_xyz=near)
+    assert c.roll_target == held
+    c.apply(np.array([0.0, 0.0, 0.0, -1.0]), cube_yaw=0.3, cube_xyz=far)
+    assert c.roll_target != held

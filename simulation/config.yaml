@@ -32,7 +32,8 @@ task:
   control:
     frame_skip: 25               # 2 ms x 25 = 50 ms (20 Hz) -> 30 s = 600 step
     action_scale_m: [0.008, 0.008, 0.006]
-    grasp_center_offset_local_m: [-0.008, 0.0, 0.0165]   # gripperframe -> 큐브 중심 (fixed jaw 안쪽 면 z≈0 + 반폭 12.5 + 여유 4 mm)
+    grasp_center_offset_local_m: [-0.008, 0.0, 0.0215]   # gripperframe -> 큐브 중심 (fixed jaw 안쪽 면 z≈0 + 반폭 12.5 + 여유 9 mm)
+                                                         # 여유가 4 mm면 인식 오차로 fixed jaw가 큐브 윗면에 얹혀 못 내려감 (scripted 42/50 -> 49/50)
     target_tilt_deg: 35.0        # 접근축의 수직 대비 기울기 (IK 2순위 목표)
     orientation_weight: 1.0
     roll_tracking: true          # 그리퍼가 열려 있을 때 큐브 yaw에 손목 정렬
@@ -77,7 +78,7 @@ training:
   total_timesteps: 1000000
   n_envs: 8
   seed: 13
-  device: cpu
+  device: cuda
   learning_rate: 0.0003
   buffer_size: 1000000
   learning_starts: 10000

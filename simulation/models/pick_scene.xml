@@ -31,8 +31,12 @@
 
     <body name="object_cube" pos="0.300 0.000 0.0081504055">
       <freejoint name="object_cube_free" />
+      <!-- 접촉 강성: 기본값(solref 0.02)이면 그리퍼가 조일 때 큐브가 jaw에 ~9 mm 파고들었다가
+           놓는 순간 튕겨 나간다 (목표 허용 오차와 같은 크기). solref 0.004(= 2 x timestep)로 침투 ~0.6 mm.
+           solmix를 크게 두어 jaw·작업면과의 접촉에서 큐브 쪽 값이 쓰이게 한다. -->
       <geom name="object_cube_geom" type="box" size="0.0125 0.0125 0.0125" mass="0.011"
-            material="object_cube_material" friction="1.10 0.02 0.001" condim="4" />
+            material="object_cube_material" friction="1.10 0.02 0.001" condim="4"
+            solref="0.004 1" solimp="0.95 0.99 0.001" solmix="1000" />
     </body>
 
     <!-- 목표 영역: 중심 (0.390, 0.000), 한 변 50 mm. 큐브 밑면 전체가 들어가야 성공 -->
