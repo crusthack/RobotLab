@@ -1,11 +1,13 @@
 # yolo — 탑 카메라 큐브 인식 (실물)
 
 7주차 YOLO Pose 실습 코드를 텀프로젝트용으로 고친 것이다. 원래 실습 문서는 `docs/`에 참고용으로 둔다
-(Jetson 환경 설치 절차는 `docs/week7_practice.md` 1절을 그대로 따른다).
+(Jetson 환경 설치 절차는 [수업 환경 준비](docs/week7_practice.md) 1절을 그대로 따른다).
 
 탑 카메라 영상에서 **큐브 윗면 꼭짓점 4개**를 YOLO Pose로 찾고, 보정한 homography로
 **로봇 base_link 기준 큐브 중심 xy와 yaw**를 계산한다. 이 출력은 시뮬레이션 perception의
 `CubeDetection`(xy, yaw, 촬영 시각)과 같은 의미라서 학습한 정책의 큐브 관측으로 쓸 수 있다.
+
+저장소에는 사전학습 가중치가 들어 있다. 현장 데이터로 생성할 [큐브 검출 모델과 메타데이터](cube_vision/models/README.md), 카메라 보정 파일은 별도로 준비한다. 03·04 실습 폴더의 기본 검출기는 색상과 윗면 꼭짓점을 사용한다.
 
 ## week7 코드에서 바뀐 점
 
@@ -94,7 +96,7 @@ python3 yolo_pose_live.py
 
 꼭짓점 번호와 `x=… y=… mm yaw=…`가 화면에, 같은 값이 터미널에 나온다. 큐브를 표시한 위치에 놓고
 실측과 비교해 **위치 오차와 yaw 오차**를 기록한다. 시뮬레이션은 위치 노이즈 2 mm, 고정 편향 1.5 mm,
-yaw 노이즈 약 3°, 검출 실패 5%, 지연 0.1 s를 가정한다 (`simulation/config.yaml`의 `perception`).
+yaw 노이즈 약 3°, 검출 실패 5%, 지연 0.1 s를 가정한다 (`Simulation/01_RobotLab_SAC_Original/config.yaml`의 `perception`).
 실물 오차가 이보다 크면 시뮬레이션 값을 실측에 맞춰 올리고 정책을 다시 학습한다.
 
 ### 5. ROS 2

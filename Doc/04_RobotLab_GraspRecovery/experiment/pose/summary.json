@@ -1,0 +1,34 @@
+{
+  "labels": [
+    "v3",
+    "side",
+    "v3",
+    "side"
+  ],
+  "heldout": {
+    "v3": {
+      "combined": 293,
+      "friction": 91,
+      "boundary": 48,
+      "nominal": 64,
+      "camera": 47,
+      "mass": 48
+    },
+    "v3.1": {
+      "combined": 302,
+      "friction": 92,
+      "boundary": 48,
+      "nominal": 64,
+      "camera": 45,
+      "mass": 48
+    }
+  },
+  "official": {
+    "v3": {
+      "nominal": 10
+    },
+    "v3.1": {
+      "nominal": 10
+    }
+  }
+}
