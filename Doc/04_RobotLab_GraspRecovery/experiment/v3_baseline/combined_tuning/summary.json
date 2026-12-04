@@ -1,0 +1,55 @@
+{
+  "selected": "v3",
+  "training": {
+    "v3": {
+      "combined": 48
+    },
+    "lower": {
+      "combined": 42
+    },
+    "offset": {
+      "combined": 46
+    },
+    "flat": {
+      "combined": 47
+    },
+    "level": {
+      "combined": 48
+    },
+    "low_offset": {
+      "combined": 38
+    },
+    "low_level": {
+      "combined": 42
+    },
+    "offset_level": {
+      "combined": 46
+    }
+  },
+  "holdout": {
+    "v3": {
+      "combined": 153,
+      "nominal": 64,
+      "boundary": 32,
+      "friction": 43,
+      "camera": 32,
+      "mass": 32
+    },
+    "candidate": {
+      "combined": 153,
+      "nominal": 64,
+      "boundary": 32,
+      "friction": 43,
+      "camera": 32,
+      "mass": 32
+    }
+  },
+  "official": {
+    "v3": {
+      "nominal": 10
+    },
+    "candidate": {
+      "nominal": 10
+    }
+  }
+}
