@@ -1,0 +1,298 @@
+"""Train SAC policies: privileged teacher (stage 1) and deployable student fine-tuning (stage 3).
+
+    python -m pick_place.train --role teacher --run-name teacher_s13
+    python -m pick_place.distill --teacher outputs/teacher_s13/policy_best.zip --run-name distill_s13
+    python -m pick_place.train --role student --init-policy outputs/distill_s13/policy_best.zip --run-name student_s13
+    python -m pick_place.train --role teacher --steps 20000 --n-envs 2 --run-name smoke   # 동작 확인용
+
+teacher  : 특권 관측(teacher) + 커리큘럼(place -> carry -> grasp -> full) + 도메인 무작위화로 SAC 학습.
+student  : 실물 관측(student)만 쓰는 정책. distill.py가 DAgger로 만든 actor에서 시작해
+           critic_warmup_steps 동안 critic만 학습한 뒤 actor까지 SAC로 미세조정한다.
+두 역할 모두 정책이 5차원 행동(EE xyz·yaw 이동, 그리퍼 개폐)을 직접 출력한다. 규칙 기반 제어기·시연은 쓰지 않는다.
+
+outputs/<run>/ 에 config_used.yaml, reward_used.py, policy_best.zip, policy_final.zip,
+checkpoints/, tensorboard/, monitor/, evaluations/history.csv, curriculum.csv, metrics.json 저장.
+검증(best 선정)은 항상 공식 시작 조건(full), 무작위화 없이 한다.
+"""
+
+from __future__ import annotations
+
+import argparse
+import csv
+from datetime import datetime
+import json
+import shutil
+import time
+from pathlib import Path
+
+import yaml
+
+from . import ENVIRONMENT_VERSION
+from .env import PickPlaceEnv, load_config
+from .evaluate import evaluate, outputs_directory, sac_policy
+from .reward import REWARD_TYPES
+from .scene import project_directory
+
+ROLE_OBSERVATION = {"teacher": "teacher", "student": "student"}
+
+
+def _format_seconds(seconds: float) -> str:
+    minutes, secs = divmod(max(0, int(seconds)), 60)
+    hours, minutes = divmod(minutes, 60)
+    return f"{hours}h {minutes:02d}m {secs:02d}s" if hours else f"{minutes}m {secs:02d}s"
+
+
+def main() -> None:
+    import torch
+    from stable_baselines3 import SAC
+    from stable_baselines3.common.callbacks import BaseCallback, CallbackList, CheckpointCallback
+    from stable_baselines3.common.env_util import make_vec_env
+    from stable_baselines3.common.vec_env import DummyVecEnv, SubprocVecEnv
+
+    from .curriculum import CurriculumScheduler
+
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--role", choices=("teacher", "student"), required=True)
+    parser.add_argument("--run-name", default=None)
+    parser.add_argument("--reward", choices=REWARD_TYPES, default=None)
+    parser.add_argument("--steps", type=int, default=None)
+    parser.add_argument("--seed", type=int, default=None)
+    parser.add_argument("--n-envs", type=int, default=None)
+    parser.add_argument("--threads", type=int, default=1, help="torch threads for gradient updates")
+    parser.add_argument("--init-policy", type=Path, default=None,
+                        help="student: distill.py가 저장한 정책 (actor 초기값)")
+    parser.add_argument("--critic-warmup-steps", type=int, default=None,
+                        help="student: actor 고정 step 수 (기본: config training.student.critic_warmup_steps)")
+    parser.add_argument("--no-curriculum", action="store_true", help="공식 시작 조건으로만 학습 (비교실험)")
+    parser.add_argument("--no-randomize", action="store_true", help="도메인 무작위화 끄기 (비교실험)")
+    args = parser.parse_args()
+
+    config = load_config()
+    training = config["training"]
+    role_config = training[args.role]
+    observation_mode = ROLE_OBSERVATION[args.role]
+    reward_type = args.reward or config["reward"]["type"]
+    total_steps = int(args.steps or role_config["total_timesteps"])
+    seed = int(training["seed"] if args.seed is None else args.seed)
+    n_envs = int(args.n_envs or training["n_envs"])
+    randomize = not args.no_randomize
+    use_curriculum = not args.no_curriculum
+    if args.role == "student" and args.init_policy is None:
+        parser.error("--role student requires --init-policy (distill.py output)")
+    if args.role == "teacher" and args.init_policy is not None:
+        parser.error("--init-policy is only for --role student")
+    torch.set_num_threads(args.threads)
+    device = str(training.get("device", "cpu"))
+    if device.startswith("cuda") and not torch.cuda.is_available():
+        parser.error(f"device={device} 이지만 torch가 CUDA를 못 찾습니다 "
+                     f"(torch {torch.__version__}, 빌드 CUDA={torch.version.cuda}).")
+
+    run_name = args.run_name or f"{args.role}_{datetime.now():%Y%m%d_%H%M%S}"
+    if Path(run_name).name != run_name or run_name in (".", "..", "latest"):
+        parser.error("--run-name must be a plain directory name other than 'latest'")
+    run_directory = outputs_directory() / run_name
+    if run_directory.exists():
+        parser.error(f"Run already exists: {run_directory}")
+
+    init_actor = None
+    if args.init_policy is not None:
+        source = SAC.load(str(args.init_policy), device="cpu")
+        if getattr(source, "observation_mode", "student") != "student":
+            parser.error("--init-policy must be a student policy (distill.py output)")
+        if getattr(source, "environment_version", ENVIRONMENT_VERSION) != ENVIRONMENT_VERSION:
+            parser.error(f"--init-policy was trained on {source.environment_version}")
+        init_actor = source.policy.actor.state_dict()
+        del source
+
+    (run_directory / "checkpoints").mkdir(parents=True)
+    (run_directory / "evaluations").mkdir()
+    shutil.copyfile(project_directory() / "config.yaml", run_directory / "config_used.yaml")
+    shutil.copyfile(Path(__file__).with_name("reward.py"), run_directory / "reward_used.py")
+    (run_directory / "run_effective.yaml").write_text(yaml.safe_dump({
+        "role": args.role, "observation_mode": observation_mode, "reward_type": reward_type,
+        "total_timesteps": total_steps, "seed": seed, "n_envs": n_envs, "curriculum": use_curriculum,
+        "randomize": randomize, "init_policy": str(args.init_policy) if args.init_policy else None,
+        "environment_version": ENVIRONMENT_VERSION,
+    }, sort_keys=False), encoding="utf-8")
+
+    env_kwargs = {"reward_type": reward_type, "observation_mode": observation_mode, "randomize": randomize}
+    env = make_vec_env(
+        PickPlaceEnv, n_envs=n_envs, seed=seed, env_kwargs=env_kwargs,
+        vec_env_cls=SubprocVecEnv if n_envs > 1 else DummyVecEnv,
+        monitor_dir=str(run_directory / "monitor"),
+        monitor_kwargs={"info_keywords": ("is_success", "termination_reason", "stage", "start_stage")},
+    )
+    validation_env = PickPlaceEnv(reward_type=reward_type, observation_mode=observation_mode)
+    validation_seeds = list(range(int(training["validation_seed"]),
+                                  int(training["validation_seed"]) + int(training["validation_episodes"])))
+
+    curriculum_config = training["curriculum"]
+    scheduler = None
+    if use_curriculum:
+        stages = list(curriculum_config["stages"])
+        scheduler = CurriculumScheduler(
+            stages, curriculum_config["advance_success_rate"], curriculum_config["window_episodes"],
+            curriculum_config["frontier_probability"],
+            # 증류된 학생은 이미 전체 과제를 배운 상태이므로 마지막 단계 비율로 시작한다
+            start_index=0 if args.role == "teacher" else len(stages) - 1,
+        )
+        env.env_method("set_curriculum", scheduler.probabilities())
+
+    class CurriculumCallback(BaseCallback):
+        def __init__(self) -> None:
+            super().__init__()
+            self.path = run_directory / "curriculum.csv"
+            with self.path.open("w", newline="", encoding="utf-8") as stream:
+                csv.writer(stream).writerow(["timesteps", "event", "frontier", "probabilities", "success_rates"])
+            self._write("start")
+
+        def _rates(self) -> dict:
+            return {s: (None if scheduler.success_rate(s) is None else round(scheduler.success_rate(s), 3))
+                    for s in scheduler.stages}
+
+        def _write(self, event: str) -> None:
+            with self.path.open("a", newline="", encoding="utf-8") as stream:
+                csv.writer(stream).writerow([self.num_timesteps, event, scheduler.frontier,
+                                             json.dumps(scheduler.probabilities()), json.dumps(self._rates())])
+
+        def _on_step(self) -> bool:
+            for done, info in zip(self.locals["dones"], self.locals["infos"]):
+                if not done:
+                    continue
+                if scheduler.record(info["start_stage"], info["is_success"]):
+                    self.training_env.env_method("set_curriculum", scheduler.probabilities())
+                    self._write("advance")
+                    print(f"[{self.num_timesteps}] curriculum -> {scheduler.frontier} "
+                          f"{scheduler.probabilities()}", flush=True)
+            if self.n_calls % 1000 == 0:
+                self.logger.record("curriculum/frontier_index", scheduler.index)
+                for stage, rate in self._rates().items():
+                    if rate is not None:
+                        self.logger.record(f"curriculum/success_{stage}", rate)
+            return True
+
+    class CriticWarmup(BaseCallback):
+        """student: actor를 고정하고 critic만 학습 (증류된 actor가 무작위 critic에 망가지지 않게)."""
+
+        def __init__(self, steps: int) -> None:
+            super().__init__()
+            self.steps = int(steps)
+            self.frozen = False
+
+        def _set(self, trainable: bool) -> None:
+            for parameter in self.model.policy.actor.parameters():
+                parameter.requires_grad_(trainable)
+            self.frozen = not trainable
+
+        def _on_training_start(self) -> None:
+            if self.steps > 0:
+                self._set(False)
+                print(f"Critic warm-up: actor frozen for {self.steps} steps", flush=True)
+
+        def _on_step(self) -> bool:
+            if self.frozen and self.num_timesteps >= self.steps:
+                self._set(True)
+                print(f"[{self.num_timesteps}] actor unfrozen", flush=True)
+            return True
+
+    class ProgressAndValidation(BaseCallback):
+        def __init__(self) -> None:
+            super().__init__()
+            self.started = time.monotonic()
+            self.interval = int(training["validation_interval"])
+            self.next_validation = self.interval
+            self.best = (-1.0, -1.0)
+            self.validation_seconds = 0.0
+            self.history = run_directory / "evaluations" / "history.csv"
+            with self.history.open("w", newline="", encoding="utf-8") as stream:
+                csv.writer(stream).writerow(["timesteps", "success_rate", "mean_stage", "frontier", "elapsed_s"])
+
+        def _on_step(self) -> bool:
+            if self.num_timesteps < self.next_validation:
+                return True
+            self.next_validation += self.interval
+            started = time.monotonic()
+            summary, rows = evaluate(validation_env, sac_policy(self.model), validation_seeds)
+            from .judge import Stage
+            mean_stage = sum(Stage[r["stage_reached"]] for r in rows) / len(rows)
+            elapsed = time.monotonic() - self.started
+            frontier = scheduler.frontier if scheduler else "full"
+            with self.history.open("a", newline="", encoding="utf-8") as stream:
+                csv.writer(stream).writerow([self.num_timesteps, summary["success_rate"], mean_stage, frontier,
+                                             round(elapsed)])
+            score = (summary["success_rate"], mean_stage)
+            if score > self.best:
+                self.best = score
+                self.model.save(str(run_directory / "policy_best"))
+            self.logger.record("validation/success_rate", summary["success_rate"])
+            self.logger.record("validation/mean_stage", mean_stage)
+            rate = self.num_timesteps / max(elapsed, 1e-9)
+            print(f"[{self.num_timesteps}/{total_steps}] validation(full) success={summary['success_rate']:.0%} "
+                  f"mean_stage={mean_stage:.2f} | curriculum={frontier} | updates={self.model._n_updates} "
+                  f"| elapsed {_format_seconds(elapsed)} "
+                  f"ETA {_format_seconds((total_steps - self.num_timesteps) / max(rate, 1e-9))}", flush=True)
+            self.validation_seconds += time.monotonic() - started
+            return True
+
+    model = SAC(
+        "MlpPolicy", env,
+        learning_rate=float(training["learning_rate"]),
+        buffer_size=int(training["buffer_size"]),
+        learning_starts=int(role_config.get("learning_starts", training["learning_starts"])),
+        batch_size=int(training["batch_size"]),
+        gamma=float(training["gamma"]),
+        tau=float(training["tau"]),
+        ent_coef=role_config.get("ent_coef", training["ent_coef"]),
+        train_freq=int(training["train_freq"]),
+        gradient_steps=int(training["gradient_steps"]),
+        policy_kwargs={"net_arch": list(training["network_architecture"])},
+        tensorboard_log=str(run_directory / "tensorboard"),
+        seed=seed, device=device, verbose=1,
+    )
+    model.environment_version = ENVIRONMENT_VERSION
+    model.observation_mode = observation_mode
+    if init_actor is not None:
+        model.policy.actor.load_state_dict(init_actor)
+        print(f"Actor initialized from {args.init_policy}", flush=True)
+
+    progress = ProgressAndValidation()
+    callback_list = [progress, CheckpointCallback(
+        save_freq=max(1, int(training["checkpoint_frequency"]) // n_envs),
+        save_path=str(run_directory / "checkpoints"), name_prefix=f"sac_{args.role}")]
+    if scheduler is not None:
+        callback_list.insert(0, CurriculumCallback())
+    if args.role == "student":
+        warmup = role_config["critic_warmup_steps"] if args.critic_warmup_steps is None else args.critic_warmup_steps
+        callback_list.insert(0, CriticWarmup(int(warmup)))
+
+    started = time.monotonic()
+    try:
+        print(f"Run: {run_name} | role={args.role} obs={observation_mode} | reward={reward_type} "
+              f"| steps={total_steps} | envs={n_envs} | seed={seed} | curriculum={use_curriculum} "
+              f"| randomize={randomize}", flush=True)
+        model.learn(total_timesteps=total_steps, callback=CallbackList(callback_list),
+                    log_interval=int(training["log_interval"]), tb_log_name="sac")
+        model.save(str(run_directory / "policy_final"))
+        if not (run_directory / "policy_best.zip").exists():
+            shutil.copyfile(run_directory / "policy_final.zip", run_directory / "policy_best.zip")
+        (outputs_directory() / "latest_run.txt").write_text(run_name, encoding="utf-8")
+        elapsed = time.monotonic() - started
+        metrics = {
+            "run_name": run_name, "role": args.role, "observation_mode": observation_mode,
+            "reward_type": reward_type, "total_timesteps": int(model.num_timesteps),
+            "training_seconds": elapsed, "validation_seconds": progress.validation_seconds,
+            "steps_per_second": model.num_timesteps / max(elapsed, 1e-9),
+            "gradient_updates": int(model._n_updates),
+            "best_validation": {"success_rate": progress.best[0], "mean_stage": progress.best[1]},
+            "curriculum_final": None if scheduler is None else {
+                "frontier": scheduler.frontier, "probabilities": scheduler.probabilities()},
+        }
+        (run_directory / "metrics.json").write_text(json.dumps(metrics, indent=2), encoding="utf-8")
+        print(f"Saved: {run_directory / 'policy_final.zip'} | time {_format_seconds(elapsed)}")
+    finally:
+        env.close()
+        validation_env.close()
+
+
+if __name__ == "__main__":
+    main()

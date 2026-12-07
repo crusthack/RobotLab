@@ -1,0 +1,209 @@
+"""Reward functions (potential | shaped | baseline).
+
+환경은 매 step마다 아래 사전을 넘긴다. 좌표는 모두 base_link, 단위 m. 보상은 학습 전용이므로
+시뮬레이션의 실제 상태(접촉·실제 큐브 자세)를 써도 된다. 정책 관측은 observation.py가 따로 정한다.
+
+    step = {
+        "before": {"grasp_xyz", "cube_xyz", "goal_xyz"},   # 행동 직전
+        "after":  {"grasp_xyz", "cube_xyz", "goal_xyz"},   # 물리 계산 직후
+        "action": np.ndarray (5,), "previous_action": np.ndarray (5,),
+        "judge":  JudgeResult.as_dict()  (grasped, lifted, carried, in_goal, released,
+                                          resting, hold_time, bottom_height, stage,
+                                          success, failure, timeout, reason)
+        "cube_yaw": float, "jaw_heading": float,           # 실제 큐브 yaw, jaw 닫힘축 방향
+        "robot_floor_contact": bool,
+        "ik_rejected": bool,
+    }
+
+config.yaml의 reward.type으로 고른다. 계수는 이 파일에서 조정한다.
+
+potential (05 기본값)
+    01의 shaped는 '도달한 단계의 값'을 매 step 지급해서, 목표 위에서 큐브를 들고 버티기만 해도
+    step당 0.75(가치 약 75)를 받았다. 내려놓기(약 98)와 차이가 작고, 놓는 순간 보상이 0.2대로
+    떨어져 학습된 정책이 놓지 않았다 (01 평가: 10회 중 7회가 LIFTED에서 멈춤).
+    여기서는 shaping을 potential 차분 Phi(s') - Phi(s)로만 준다 (Ng et al., 1999 의 차분 형태).
+    같은 상태에 머물면 shaping이 0이고 시간 비용만 남으므로 버티기가 이득이 아니다.
+    Phi는 과제 순서대로 단조 증가하도록 설계했다:
+        접근(<=0.35) < 파지(0.5~0.9) < 운반 후 내리기(<=1.3) < 목표 안에서 여는 중(1.4) < 해제·정지(1.6~1.8)
+
+    할인 형태 gamma*Phi(s') - Phi(s)를 쓰지 않는 이유:
+    할인 형태는 Phi가 높은 상태에 머물기만 해도 step마다 -(1-gamma)*scale*Phi(쥔 상태 약 -0.13)를 준다.
+    무한 수평선으로 합하면 '쥐고 버티기'와 '바로 떨어뜨리기'의 가치가 같아지고(-scale*Phi), 떨어뜨린 뒤에는
+    어떤 행동도 결과가 같아 SAC 엔트로피 보너스를 안전하게 받을 수 있다. 차분 형태에서는 떨어뜨리면
+    즉시 약 -8을 받고, 쥐고 있는 동안은 shaping 0이라 내려놓기를 탐색할 동기가 남는다.
+"""
+
+from __future__ import annotations
+
+from typing import Callable, Protocol
+
+import numpy as np
+
+
+def _distance(a, b) -> float:
+    return float(np.linalg.norm(np.asarray(a) - np.asarray(b)))
+
+
+class RewardModel(Protocol):
+    def reset(self, step: dict) -> None: ...
+    def __call__(self, step: dict) -> tuple[float, dict]: ...
+
+
+# --------------------------------------------------------------------- potential
+POTENTIAL = {
+    "scale": 10.0,              # shaping 배율 (Phi 최대 1.8 -> 18)
+    "reach": 0.25,              # 접근: grasp point - 큐브 거리
+    "align": 0.10,              # 접근 중 jaw 정렬 (가까울수록 가중)
+    "grasp": 0.50,              # 두 jaw가 큐브를 쥠
+    "goal": 0.40,               # 쥔 채 목표에 가까움
+    "height": 0.20,             # 운반 전: 들어 올린 높이 / 운반 후: 내린 깊이 (최대 2배)
+    "releasing": 1.40,          # 운반 후 목표 안 작업면 위에서 jaw를 여는 중
+    "placed": 1.60,             # 목표 안에 해제·정지
+    "hold": 0.20,               # 유지 시간 2초까지 비례
+    "lift_target_m": 0.03,
+    "success": 50.0,
+    "failure": -10.0,
+    "time": -0.02,              # step당 (600 step이면 -12): 빨리 끝내도록
+    "floor_contact": -0.2,      # 01은 -0.02라 작업판을 550 step 누르는 행동이 남았다
+    "ik_rejected": -0.05,
+    "action_change": -0.01,     # |a_t - a_{t-1}|^2: 실물 서보에 부담이 적은 매끄러운 행동
+}
+
+
+def potential(step: dict, hold_time_s: float = 2.0) -> tuple[float, str]:
+    """Phi(s) and the name of the stage that defines it."""
+    k = POTENTIAL
+    after, judge = step["after"], step["judge"]
+    reach_distance = _distance(after["grasp_xyz"], after["cube_xyz"])
+    goal_distance = _distance(after["cube_xyz"][:2], after["goal_xyz"][:2])
+    near = 1.0 - np.tanh(10.0 * reach_distance)
+    align = 0.5 * (1.0 + np.cos(4.0 * (step["cube_yaw"] - step["jaw_heading"])))
+    values = {"reach": k["reach"] * near + k["align"] * align * near}
+    if judge["grasped"]:
+        h = float(np.clip(judge["bottom_height"] / k["lift_target_m"], 0.0, 1.0))
+        height = (1.0 + (1.0 - h)) if judge["carried"] else h
+        values["grasp"] = k["grasp"] + k["goal"] * (1.0 - np.tanh(10.0 * goal_distance)) + k["height"] * height
+    on_surface = judge["bottom_height"] <= 0.002
+    if judge["carried"] and judge["in_goal"] and on_surface and not judge["grasped"]:
+        values["releasing"] = k["releasing"]
+    if judge["carried"] and judge["in_goal"] and judge["released"] and judge["resting"]:
+        progress = min(judge["hold_time"] / hold_time_s, 1.0) if hold_time_s > 0 else 1.0
+        values["placed"] = k["placed"] + k["hold"] * progress
+    best = max(values, key=values.get)
+    return float(values[best]), best
+
+
+class PotentialReward:
+    def __init__(self, gamma: float, hold_time_s: float = 2.0) -> None:
+        self.gamma = float(gamma)
+        self.hold_time_s = float(hold_time_s)
+        self._phi = 0.0
+
+    def reset(self, step: dict) -> None:
+        self._phi, _ = potential(step, self.hold_time_s)
+
+    def __call__(self, step: dict) -> tuple[float, dict]:
+        k, judge = POTENTIAL, step["judge"]
+        phi, stage = potential(step, self.hold_time_s)
+        change = np.asarray(step["action"]) - np.asarray(step["previous_action"])
+        terms = {
+            f"shaping_{stage}": k["scale"] * (phi - self._phi),
+            "success": k["success"] * float(judge["success"]),
+            "failure": k["failure"] * float(judge["failure"]),
+            "time": k["time"],
+            "floor_contact": k["floor_contact"] * float(step["robot_floor_contact"]),
+            "ik_rejected": k["ik_rejected"] * float(step["ik_rejected"]),
+            "action_change": k["action_change"] * float(change @ change),
+        }
+        self._phi = phi
+        return float(sum(terms.values())), terms
+
+
+# --------------------------------------------------------------------- baseline (01과 같음, 비교용)
+BASELINE = {
+    "reach": 1.0,
+    "place": 1.0,
+    "success": 10.0,
+    "failure": -5.0,
+}
+
+
+def baseline_reward(step: dict) -> tuple[float, dict]:
+    """거리 기반 기본 보상: 손-큐브 거리 + 큐브-목표 거리 + 성공/실패."""
+    after, judge = step["after"], step["judge"]
+    terms = {
+        "reach": -BASELINE["reach"] * _distance(after["grasp_xyz"], after["cube_xyz"]),
+        "place": -BASELINE["place"] * _distance(after["cube_xyz"][:2], after["goal_xyz"][:2]),
+        "success": BASELINE["success"] * float(judge["success"]),
+        "failure": BASELINE["failure"] * float(judge["failure"]),
+    }
+    return float(sum(terms.values())), terms
+
+
+# --------------------------------------------------------------------- shaped (01과 같음, 비교용)
+SHAPED = {
+    "reach": 0.25,
+    "grasp": 0.35,
+    "lift": 0.15,
+    "carry": 0.25,
+    "place": 0.90,
+    "hold_per_s": 0.05,
+    "success": 100.0,
+    "failure": -5.0,
+    "floor_contact": -0.02,
+    "ik_rejected": -0.01,
+    "lift_target_m": 0.03,
+}
+
+
+def shaped_reward(step: dict) -> tuple[float, dict]:
+    """01의 단계형 보상: 도달한 가장 높은 단계 값을 매 step 지급 (max-stage 방식)."""
+    after, judge = step["after"], step["judge"]
+    k = SHAPED
+    reach_distance = _distance(after["grasp_xyz"], after["cube_xyz"])
+    goal_distance = _distance(after["cube_xyz"][:2], after["goal_xyz"][:2])
+    height = float(np.clip(judge["bottom_height"] / k["lift_target_m"], 0.0, 1.0))
+
+    stage_values = {"reach": k["reach"] * (1.0 - np.tanh(10.0 * reach_distance))}
+    if judge["grasped"]:
+        stage_values["grasp"] = k["grasp"]
+        stage_values["lift"] = k["grasp"] + k["lift"] * height
+        if judge["lifted"]:
+            stage_values["carry"] = (k["grasp"] + k["lift"] * height
+                                     + k["carry"] * (1.0 - np.tanh(10.0 * goal_distance)))
+    if judge["in_goal"] and judge["released"] and judge["resting"] and judge["carried"]:
+        stage_values["place"] = k["place"] + k["hold_per_s"] * judge["hold_time"]
+    best = max(stage_values, key=stage_values.get)
+
+    terms = {
+        f"stage_{best}": float(stage_values[best]),
+        "success": k["success"] * float(judge["success"]),
+        "failure": k["failure"] * float(judge["failure"]),
+        "floor_contact": k["floor_contact"] * float(step["robot_floor_contact"]),
+        "ik_rejected": k["ik_rejected"] * float(step["ik_rejected"]),
+    }
+    return float(sum(terms.values())), terms
+
+
+class _Stateless:
+    def __init__(self, function: Callable[[dict], tuple[float, dict]]) -> None:
+        self.function = function
+
+    def reset(self, step: dict) -> None:
+        pass
+
+    def __call__(self, step: dict) -> tuple[float, dict]:
+        return self.function(step)
+
+
+REWARD_TYPES = ("potential", "shaped", "baseline")
+
+
+def make_reward(name: str, gamma: float, hold_time_s: float = 2.0) -> RewardModel:
+    if name == "potential":
+        return PotentialReward(gamma, hold_time_s)
+    if name == "shaped":
+        return _Stateless(shaped_reward)
+    if name == "baseline":
+        return _Stateless(baseline_reward)
+    raise ValueError(f"unknown reward type {name!r}; choose from {list(REWARD_TYPES)}")

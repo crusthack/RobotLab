@@ -8,6 +8,7 @@
 | [02 RobotLab SAC Placement](02_RobotLab_SAC_Placement/README.md) | 10~15분 | 기존 SAC 가중치에서 4단계 추가 학습 |
 | [03 RobotLab PoseGuidedGrasp](03_RobotLab_PoseGuidedGrasp/README.md) | 1~3분 | 자세별 집기 후보 탐색과 40회 비교 |
 | [04 RobotLab GraspRecovery](04_RobotLab_GraspRecovery/README.md) | 5~8분 | 첫 집기 후보 학습과 재집기 비교 |
+| [05 RobotLab SAC Curriculum](05_RobotLab_SAC_Curriculum/README.md) | 약 7~8시간 (실측 처리 속도로 추정) | 특권 관측 선생 SAC 200만 스텝 → DAgger 증류 → 학생 SAC 50만 스텝 |
 
 시간은 Core Ultra 9 285K의 WSL 2 Ubuntu를 기준으로 추정했다. 환경 설치와 최종 영상 렌더링은 별도다. 01번은 RTX 5070 Ti·환경 16개로 100만 스텝을 실행한 이전 기록도 있으며 학습에 2시간 37분 22초가 걸렸다.
 
@@ -23,3 +24,6 @@
 | 02 SAC Placement | 138/320 (43.1%) | 6/10 (60.0%) |
 | 03 PoseGuidedGrasp | 274/320 (85.6%) | 9/10 (90.0%) |
 | 04 GraspRecovery | 312/320 (97.5%) | 10/10 (100.0%) |
+| 05 SAC Curriculum | 학습 전 (가중치 없음) | — |
+
+05는 교과목 기준(RL 정책이 EE 이동·그리퍼 개폐를 직접 출력)에 맞춘 재설계다. 03·04는 규칙 기반 집기 동작의 파라미터를 고르는 방식이고, 02는 규칙 기반 정책을 모방 학습한 것이라 이 기준과 다르다.

@@ -1,0 +1,185 @@
+# 05 RobotLab SAC Curriculum · 커리큘럼과 특권정보 전문가 증류
+
+01 SAC Original의 환경을 바탕으로, 교과목 기준인 **"RL 에이전트가 로봇의 행동을 직접 출력하는 정책"**에 맞게 다시 설계한 모델이다.
+
+- **정책 출력(5차원, 20 Hz):** grasp point xyz 이동, 손목 yaw 이동, 그리퍼 개폐. IK가 EE 목표를 추종한다.
+- **규칙 기반 제어 없음:** 01에 있던 손목 자동 정렬과 규칙 기반 시연 prefill을 없앴다. 학습에도 실행에도 규칙 기반 제어기를 쓰지 않는다. `scripted.py`는 환경과 실물 파이프라인을 점검하는 도구로만 남겼다.
+- **학습 3단계:**
+  1. 특권 관측을 쓰는 RL 선생을 커리큘럼으로 학습한다.
+  2. DAgger로 선생을 학생에게 증류한다.
+  3. 실물 관측만 쓰는 학생을 SAC로 미세조정한다.
+
+**학습된 가중치와 벤치마크 결과는 아직 없다.** 아래 명령으로 학습해야 한다. 이 폴더를 만들 때 확인한 범위는 이 문서 끝의 [구현 확인 기록](#구현-확인-기록)에 적었다.
+
+## 01과 무엇이 다른가
+
+| 항목 | 01 SAC Original | 05 SAC Curriculum | 바꾼 이유 |
+|---|---|---|---|
+| 행동 | 4차원 (xyz, 그리퍼) | **5차원 (xyz, 손목 yaw, 그리퍼)** | 01은 제어기가 손목을 큐브 yaw에 자동 정렬했다. 이제 정책이 결정한다. |
+| 작업 공간 z 하한 | 0.000 m | **0.006 m** | 놓인 큐브 중심(약 0.0077) 바로 아래. 01은 작업판을 최대 550/600 스텝 누르는 동작을 학습했다. |
+| 보상 | 도달 단계 값을 매 스텝 지급 | **potential 차분 shaping + 성공 보너스 + 시간 비용** | 01에서는 큐브를 들고 버티는 가치(약 75)와 내려놓는 가치(약 98)의 차이가 작았다. 실제로 10회 중 7회가 LIFTED에서 멈췄다. |
+| 탐색 | 규칙 기반 시연 100회 prefill | **역방향 커리큘럼** (release → place → carry → grasp → full) | 규칙 기반 제어에 의존하지 않고 끝 단계부터 연습한다. |
+| 관측 | 26차원 | 학생 **29차원** (jaw-큐브 상대 yaw 추가). 선생은 여기에 특권 정보 16차원을 더해 **45차원** | 특권정보 전문가 증류 |
+| 실물 이전 | 카메라 지연·가림·잡음 | + 큐브 질량·마찰, 서보 게인, 관절 영점·잡음, 행동 지연 무작위화 | sim-to-real |
+
+### 보상 (`pick_place/reward.py`)
+
+shaping은 `10 × (Φ(s′) − Φ(s))`로만 준다(Ng et al., 1999의 potential 차분). 같은 상태에 머물면 shaping이 0이고 시간 비용만 남으므로 버티기가 이득이 아니다. Φ는 과제 순서를 따라 단조 증가한다.
+
+처음에는 할인 형태 `γΦ(s′) − Φ(s)`를 썼으나 다음 문제 때문에 바꿨다.
+- 할인 형태에서는 쥐고 있는 동안 매 스텝 약 −0.13을 받는다. 무한 수평선으로 합하면 쥐고 버티는 가치와 바로 떨어뜨리는 가치가 같아진다.
+- 떨어뜨린 뒤에는 어떤 행동을 해도 결과가 같아 SAC 엔트로피 보너스를 안전하게 받을 수 있다.
+
+차분 형태에서는 떨어뜨리면 즉시 약 −8을 받는다(`tests/test_redesign.py`의 `test_dropping_the_cube_costs_more_than_holding`).
+
+| 단계 | Φ |
+|---|---|
+| 접근 + jaw 정렬 | 최대 0.35 |
+| 쥠, 목표 거리, 들어 올림 | 0.5–1.1 |
+| 운반 후 내리기 | 최대 1.3 |
+| 목표 안 작업면 위에서 jaw를 여는 중 | 1.4 |
+| 해제·정지, 유지 시간 비례 | 1.6–1.8 |
+
+나머지 항: 성공 +50, 실패 −10, 시간 −0.02/스텝, 작업판 접촉 −0.2, IK 거부 −0.05, 행동 변화량² −0.01.
+
+### 커리큘럼 (`pick_place/curriculum.py`)
+
+| 단계 | 시작 상태 | 시간 제한 | 성공에 필요한 유지 시간 |
+|---|---|---|---|
+| release | 큐브를 쥔 채 작업면 바로 위 (밑면 3–6 mm). 쥔 뒤 큐브 밑면 전체가 목표 안 | 5 s | 0 s (완전 해제·정지 순간) |
+| place | 큐브를 쥔 채 목표 위 (±12 mm, 밑면 6–25 mm) | 6 s | 1 s |
+| carry | 큐브를 쥔 채 집기 영역에서 들어 올림 (밑면 8–35 mm) | 15 s | 2 s |
+| grasp | 그리퍼를 연 채 큐브 위 1.5–4 cm (jaw 정렬 오차 ±0.35 rad) | 20 s | 2 s |
+| full | 공식 시작 조건 | 30 s | 2 s (공식) |
+
+- 쥔 상태는 무중력에서 그리퍼를 닫아 만든다. 그런 다음 중력을 되돌리고 두 jaw 접촉과 서보 부하 기반 파지 추정이 모두 성립하는지 확인한다. 최대 16번 시도하고, 모두 실패하면 full로 대체한다. 실측 생성률은 release 27/30, place·carry 30/30이다.
+- release 단계는 place보다 한 단계 더 끝에 가까운 출발점이다. 내리기를 빼고 열기만 남겼다. 현재 release 시작 상태에서는 열고 물러나기만 해도 27/27이 성공한다.
+- release 시작 상태는 처음에 목표 중심 ±10 mm로 뽑았다. 그런데 그리퍼를 닫는 동안 큐브가 약 11 mm 밀려, 시작 상태 37개 중 18개는 이미 큐브가 목표 밖에 있었다. 지금은 큐브 yaw에 맞춘 허용 범위 안에서 뽑고, 쥔 뒤의 밑면이 목표 안에 있는지 다시 확인한다.
+- 앞 단계의 유지 시간을 줄인 이유: 판정은 그리퍼가 완전히 열려야(0.6 rad) '해제'로 본다. 그리퍼 행동은 닫기 명령(>0)이라, 스텝마다 독립인 탐색 잡음으로는 10스텝 이상 열어 두는 경우가 약 1/1000에 그친다.
+  - 무작위 행동 60회로 측정했다. 유지 시간 0.5 s에서는 0회 성공했고(완전 해제 순간에 도달한 경우는 3–11회), 0 s에서는 4–16회 성공했다. 따라서 0 s로 두면 학습 초기부터 +50을 경험한다. 열기를 배운 뒤에는 다시 닫으면 shaping −2, 열어 두면 스텝당 +0.05이므로 유지 행동도 이어서 학습할 수 있다.
+  - 검증·평가(full)는 항상 공식 2 s다.
+- 현재 단계의 최근 100회 성공률이 60%를 넘으면 다음 단계를 연다. 현재 단계는 60%, 나머지 40%는 이전 단계에 균등 배분해 이미 배운 것을 잊지 않게 한다.
+- **검증과 평가는 항상 full(공식 시작 조건)에서, 무작위화 없이** 한다.
+
+### 특권정보 전문가 증류 (`pick_place/distill.py`)
+
+- 선생은 RL 정책이다. 실제 큐브 위치·yaw·속도, 두 jaw 접촉, 작업면 접촉, 판정 래치, 밑면 높이를 추가로 관측한다.
+- DAgger 방식으로 학생과 선생을 섞어 실행한다. 선생 비율은 1.0에서 0까지 줄인다. 방문한 상태마다 선생의 행동을 학생 관측에 대한 정답으로 모은다.
+- 학생 actor 학습: 결정적 행동의 MSE에, 탐색 표준편차를 0.2로 맞추는 항을 더한다.
+- 학생 미세조정: 처음 2만 스텝은 actor를 고정하고 critic만 학습한다. 엔트로피 계수는 0.02에서 시작한다.
+
+## WSL에서 학습하기
+
+Windows PowerShell에서 설치된 배포판 이름을 확인한다. 두 번째 줄의 `<Ubuntu 배포판 이름>`을 목록에 나온 이름으로 바꿔 실행한다. 이미 Ubuntu 터미널이면 1단계부터 시작한다.
+
+```powershell
+wsl --list --verbose
+wsl -d "<Ubuntu 배포판 이름>"
+```
+
+이후 명령은 같은 **Ubuntu Bash** 창에서 순서대로 실행한다.
+
+### 1. 소스를 WSL 홈에 복사하고 Python 환경 준비
+
+Windows 탐색기에서 `RobotLab\Simulation`을 열고 **`05_RobotLab_SAC_Curriculum` 폴더를 선택한 상태에서 Ctrl+Shift+C**를 누른다. Ubuntu 터미널에서 아래 한 줄을 실행하고, 입력 안내가 뜨면 복사한 경로를 **Ctrl+Shift+V**로 붙여넣는다.
+
+```bash
+IFS= read -r -p '모델 폴더의 Windows 경로: ' model_win
+cd -- "$(wslpath -u "${model_win//\"/}")"
+pwd
+```
+
+출력 경로의 끝이 `/Simulation/05_RobotLab_SAC_Curriculum`인지 확인한 뒤, WSL 홈에 학습용 사본을 만든다.
+
+```bash
+work=$(mktemp -d "$HOME/robotlab-05-XXXXXXXX")
+cp -r config.yaml requirements.txt pytest.ini models pick_place tests "$work/"
+cd "$work"
+```
+
+```bash
+curl -LsSf https://astral.sh/uv/install.sh | sh
+export PATH="$HOME/.local/bin:$PATH"
+uv python install 3.11
+uv venv --python 3.11 --seed .venv
+source .venv/bin/activate
+python -m pip install torch==2.9.1 --index-url https://download.pytorch.org/whl/cpu  # CPU용 PyTorch 설치
+python -m pip install -r requirements.txt  # 학습과 시뮬레이션에 필요한 패키지 설치
+python -m pytest -q  # 환경·보상·커리큘럼 계약 테스트 (약 20초)
+```
+
+### 2. 1단계: 선생 학습 (특권 관측 + 커리큘럼)
+
+```bash
+time python -m pick_place.train --role teacher --run-name teacher_s13  # 기본 200만 스텝, 환경 8개
+tail outputs/teacher_s13/curriculum.csv          # 단계가 열린 시점과 단계별 성공률
+tail outputs/teacher_s13/evaluations/history.csv # 5만 스텝마다 full 조건 검증 20회
+```
+
+선생 성공률이 충분히 오르지 않으면 증류해도 학생이 좋아지지 않는다. full 검증 성공률이 목표(예: 80%)에 못 미치면 `--steps`를 늘리거나 `reward.py`의 계수를 조정한다.
+
+### 3. 2단계: DAgger 증류
+
+```bash
+time python -m pick_place.distill --teacher outputs/teacher_s13/policy_best.zip --run-name distill_s13
+cat outputs/distill_s13/history.csv   # 회차별 선생 비율, 표본 수, 학생 검증 성공률
+```
+
+### 4. 3단계: 학생 SAC 미세조정 (실물 관측만)
+
+```bash
+time python -m pick_place.train --role student --init-policy outputs/distill_s13/policy_best.zip --run-name student_s13
+```
+
+### 5. 평가, 벤치마크, 영상
+
+실물 배포 대상은 **학생** 정책이다. 선생 정책도 같은 명령으로 평가할 수 있지만 특권 관측을 쓰므로 실물에는 올릴 수 없다.
+
+```bash
+python -m pick_place.evaluate --policy outputs/student_s13/policy_best.zip --seeds 0-9 --output-dir outputs/student_s13/test_best
+python -m pick_place.benchmark --policy outputs/student_s13/policy_best.zip --start-seed 1700000 --trials 320  # 다른 모델과 같은 복합 시험
+python -m pick_place.record_video --policy outputs/student_s13/policy_best.zip --seeds 0-9 --output outputs/student_s13/test_best/simulation.mp4
+```
+
+### 비교 실험 옵션
+
+| 옵션 | 효과 |
+|---|---|
+| `--reward shaped` | 01의 보상으로 학습 |
+| `--no-curriculum` | 공식 시작 조건으로만 학습 |
+| `--no-randomize` | 도메인 무작위화 끄기 |
+| `--critic-warmup-steps N` | 학생 미세조정의 critic 예열 길이 |
+
+## 구현 확인 기록
+
+이 폴더를 만들 때 확인한 범위다.
+
+- 계약 테스트 43개가 통과한다(`tests/`). 확인하는 성질:
+  - 손목과 그리퍼는 정책이 요청할 때만 움직인다.
+  - 기본 reset은 01과 같은 공식 배치다.
+  - 커리큘럼의 쥔 상태가 유효하다.
+  - Φ가 과제 순서대로 증가한다.
+  - 큐브를 들고 버티면 스텝 보상이 음수다.
+  - 내려놓기의 총 보상이 버티기보다 크다.
+  - 무작위화는 매 reset마다 기준값에서 다시 뽑는다.
+- 규칙 기반 점검 정책이 시드 0–9에서 6/10을 성공한다. 환경과 판정이 과제를 풀 수 있는 상태라는 뜻이다.
+- 학습, 증류, 학생 미세조정, 평가, 벤치마크를 짧게 실행해 각 단계가 끝까지 도는 것을 확인했다.
+- 확인 실행 중 도메인 무작위화 버그를 찾아 고쳤다.
+  - 원인: `mujoco.mj_setConst`가 `qpos`를 모델 기본 자세로 덮어썼다. 그래서 무작위화를 켠 학습 회차(선생 학습·DAgger·학생 미세조정의 기본값)는 모두 같은 자리에서 시작했다. 팔은 기본 자세, 큐브는 (0.30, 0)이었다.
+  - 검증은 무작위화 없이 하므로 이 버그가 드러나지 않았다.
+  - 지금은 상태를 저장했다가 되돌린다. 또 무작위화를 시작 상태 생성 전에 별도 난수열로 적용해, 쥔 상태를 그 회차의 질량·마찰·게인에서 검증한다.
+  - 회귀 시험은 `test_randomization_keeps_the_start_state`다.
+  - 이 수정 이전의 확인 실행 결과는 근거로 쓰지 않았다.
+- 버그를 고친 뒤 선생 학습 확인 실행(`outputs/check_teacher_300k_v6`, 기본 설정, 환경 8개)을 약 4.7만 스텝에서 멈췄다. 5만 스텝 full 검증 전이라 저장된 가중치는 없다.
+
+  | release 회차 (시간순) | 성공률 | 평균 회차 보상 |
+  |---|---:|---:|
+  | 1–49 (대부분 무작위 행동 구간) | 10% | −13.8 |
+  | 50–98 | 18% | −8.3 |
+  | 99–147 | 14% | −10.6 |
+  | 148–196 | 63% | 26.3 |
+  | 197–245 | 53% | 18.7 |
+  | 246–292 | 72% | 33.7 |
+
+  - 35,240 스텝에서 release 최근 100회 성공률이 60%에 도달해 place 단계가 열렸다(`curriculum.csv`). 이후 place는 58회 중 9회 성공했다.
+  - 이 확인은 커리큘럼 앞 단계에서 선생 SAC가 보상 신호로 학습한다는 것까지다. full(공식 시작 조건) 성공률은 아직 확인하지 않았다. 전체 학습(200만 스텝)이 필요하다.
