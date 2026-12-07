@@ -1,0 +1,131 @@
+{
+  "winners": [
+    "7",
+    "4"
+  ],
+  "accepted": true,
+  "validation": {
+    "v2": {
+      "nominal": 31,
+      "boundary": 16,
+      "camera": 16,
+      "mass": 15,
+      "friction": 31,
+      "combined": 44
+    },
+    "candidate": {
+      "nominal": 32,
+      "boundary": 16,
+      "camera": 16,
+      "mass": 16,
+      "friction": 32,
+      "combined": 46
+    }
+  },
+  "holdout": {
+    "v2": {
+      "nominal": 61,
+      "boundary": 28,
+      "camera": 47,
+      "mass": 32,
+      "friction": 54,
+      "combined": 66
+    },
+    "v3": {
+      "nominal": 64,
+      "boundary": 32,
+      "camera": 48,
+      "mass": 32,
+      "friction": 58,
+      "combined": 74
+    }
+  },
+  "official": {
+    "v2": {
+      "nominal": 10
+    },
+    "v3": {
+      "nominal": 10
+    }
+  },
+  "counts": {
+    "nominal": 64,
+    "boundary": 32,
+    "camera": 48,
+    "mass": 32,
+    "friction": 64,
+    "combined": 80
+  },
+  "options": [
+    [
+      0.65,
+      0.3,
+      0.065,
+      0,
+      0
+    ],
+    [
+      0.55,
+      0.3,
+      0.055,
+      0,
+      0
+    ],
+    [
+      0.75,
+      0.3,
+      0.065,
+      0,
+      0
+    ],
+    [
+      0.65,
+      0.45,
+      0.055,
+      0,
+      0
+    ],
+    [
+      0.6,
+      0.42,
+      0.05,
+      0,
+      0
+    ],
+    [
+      0.7,
+      0.42,
+      0.055,
+      0,
+      0
+    ],
+    [
+      0.65,
+      0.35,
+      0.045,
+      -0.002,
+      0.002
+    ],
+    [
+      0.6,
+      0.35,
+      0.055,
+      0.002,
+      -0.002
+    ],
+    [
+      0.6,
+      0.3,
+      0.045,
+      0,
+      0.003
+    ],
+    [
+      0.72,
+      0.25,
+      0.055,
+      0,
+      0.003
+    ]
+  ]
+}

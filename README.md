@@ -112,3 +112,18 @@ python -m pick_place.view --scripted --seeds 0-9              # 실시간 창으
 - 규칙 기반 정책: Seed 0~9 중 1회 성공 (seed 9, 5.1 s). 남은 실패 유형:
   파지 실패(하강 중 큐브 밀림·jaw 정렬), 놓을 때 큐브가 밀려 모서리가 목표 밖으로 나감.
   → 규칙 기반 정책으로 파지가 안정되어야 RL 학습 결과를 해석할 수 있으므로 다음 작업 1순위.
+
+
+---
+
+| 하고 싶은 일 | 시작할 곳 |
+|---|---|
+| 모델을 학습하거나 평가를 재현하기 | [Simulation · 학습 소스](Simulation/README.md) |
+| 실습실에서 학습된 정책을 바로 실행하기 | [Model · 독립 실행 폴더](Model/README.md) |
+| 모델별 차이, 평가 결과, 시연 영상 보기 | [Doc · 모델별 자료](Doc/README.md) |
+| ROS 2 탑 카메라로 큐브 자세 추정하기 | [yolo · 카메라 패키지](yolo/README.md) |
+
+세 폴더에서 같은 번호와 이름은 같은 모델을 가리킨다. 실습실에는 사용할 Model 하위 폴더 하나를 통째로 복사한다.
+
+
+04번을 사용할 경우 [실습 실행](Model/04_RobotLab_GraspRecovery/README.md)에서 시작한다. 수업 발표용으로는 [10회 전체 영상](Doc/04_RobotLab_GraspRecovery/simulation.mp4)과 [재집기 전후 비교](Doc/04_RobotLab_GraspRecovery/experiment/recovery_example.mp4)를 볼 수 있다.

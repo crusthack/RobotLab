@@ -1,0 +1,56 @@
+[
+  {
+    "color": "red",
+    "angle": 0.0,
+    "xy_mm": 0.3,
+    "yaw_error_deg": 0.0
+  },
+  {
+    "color": "red",
+    "angle": 0.31,
+    "xy_mm": 1.39,
+    "yaw_error_deg": 0.09
+  },
+  {
+    "color": "red",
+    "angle": 0.72,
+    "xy_mm": 0.22,
+    "yaw_error_deg": 0.07
+  },
+  {
+    "color": "green",
+    "angle": 0.0,
+    "xy_mm": 0.3,
+    "yaw_error_deg": 0.0
+  },
+  {
+    "color": "green",
+    "angle": 0.31,
+    "xy_mm": 1.39,
+    "yaw_error_deg": 0.09
+  },
+  {
+    "color": "green",
+    "angle": 0.72,
+    "xy_mm": 0.22,
+    "yaw_error_deg": 0.07
+  },
+  {
+    "color": "blue",
+    "angle": 0.0,
+    "xy_mm": 0.3,
+    "yaw_error_deg": 0.0
+  },
+  {
+    "color": "blue",
+    "angle": 0.31,
+    "xy_mm": 1.39,
+    "yaw_error_deg": 0.09
+  },
+  {
+    "color": "blue",
+    "angle": 0.72,
+    "xy_mm": 0.22,
+    "yaw_error_deg": 0.07
+  }
+]
