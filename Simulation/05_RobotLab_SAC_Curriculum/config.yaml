@@ -141,8 +141,10 @@ training:
   student:                       # 3단계: 증류한 학생 정책을 실물 관측만으로 SAC 미세조정
     total_timesteps: 500000
     learning_starts: 2000
-    ent_coef: auto_0.02          # 증류한 행동이 엔트로피 보너스로 흐트러지지 않게 낮은 값에서 시작
-    critic_warmup_steps: 20000   # 이 step 동안 actor를 고정하고 critic만 학습
+    # student_s13_v2(auto_0.02, 예열 2만, BC 없음)는 actor 고정이 풀린 직후 학습 중 full 성공률이 28% -> 0%로 무너졌다.
+    ent_coef: 0.005              # 고정값: 탐색 잡음이 mm 단위 집기를 흐트러뜨리지 않게
+    critic_warmup_steps: 100000  # 이 step 동안 actor를 고정하고 critic만 학습
+    bc_weight: 0.4               # 증류 actor 고정 사본에 대한 BC 항 (anchored_sac.py, TD3+BC alpha=2.5에 해당)
 
   curriculum:                    # 단계 전환 규칙 (train.py)
     stages: [release, place, carry, close, descend, grasp, full]

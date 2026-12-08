@@ -59,10 +59,13 @@ def main() -> None:
     parser.add_argument("--seed", type=int, default=None)
     parser.add_argument("--n-envs", type=int, default=None)
     parser.add_argument("--threads", type=int, default=1, help="torch threads for gradient updates")
+    parser.add_argument("--device", default=None, help="cpu | cuda (기본: config.yaml training.device)")
     parser.add_argument("--init-policy", type=Path, default=None,
                         help="student: distill.py가 저장한 정책 (actor 초기값)")
     parser.add_argument("--critic-warmup-steps", type=int, default=None,
                         help="student: actor 고정 step 수 (기본: config training.student.critic_warmup_steps)")
+    parser.add_argument("--bc-weight", type=float, default=None,
+                        help="student: 증류 actor 고정 사본에 대한 BC 항 가중 (기본: config training.student.bc_weight)")
     parser.add_argument("--no-curriculum", action="store_true", help="공식 시작 조건으로만 학습 (비교실험)")
     parser.add_argument("--no-randomize", action="store_true", help="도메인 무작위화 끄기 (비교실험)")
     args = parser.parse_args()
@@ -82,7 +85,7 @@ def main() -> None:
     if args.role == "teacher" and args.init_policy is not None:
         parser.error("--init-policy is only for --role student")
     torch.set_num_threads(args.threads)
-    device = str(training.get("device", "cpu"))
+    device = str(args.device or training.get("device", "cpu"))
     if device.startswith("cuda") and not torch.cuda.is_available():
         parser.error(f"device={device} 이지만 torch가 CUDA를 못 찾습니다 "
                      f"(torch {torch.__version__}, 빌드 CUDA={torch.version.cuda}).")
@@ -110,8 +113,13 @@ def main() -> None:
     shutil.copyfile(Path(__file__).with_name("reward.py"), run_directory / "reward_used.py")
     (run_directory / "run_effective.yaml").write_text(yaml.safe_dump({
         "role": args.role, "observation_mode": observation_mode, "reward_type": reward_type,
-        "total_timesteps": total_steps, "seed": seed, "n_envs": n_envs, "curriculum": use_curriculum,
+        "total_timesteps": total_steps, "seed": seed, "n_envs": n_envs, "device": device, "curriculum": use_curriculum,
         "randomize": randomize, "init_policy": str(args.init_policy) if args.init_policy else None,
+        "critic_warmup_steps": (role_config.get("critic_warmup_steps") if args.critic_warmup_steps is None
+                                else args.critic_warmup_steps) if args.role == "student" else None,
+        "bc_weight": (role_config.get("bc_weight", 0.0) if args.bc_weight is None else args.bc_weight)
+                     if args.role == "student" else None,
+        "ent_coef": str(role_config.get("ent_coef", training["ent_coef"])),
         "environment_version": ENVIRONMENT_VERSION,
     }, sort_keys=False), encoding="utf-8")
 
@@ -234,8 +242,12 @@ def main() -> None:
             self.validation_seconds += time.monotonic() - started
             return True
 
-    model = SAC(
-        "MlpPolicy", env,
+    from .anchored_sac import AnchoredSAC
+    bc_weight = 0.0
+    if args.role == "student":
+        bc_weight = float(role_config.get("bc_weight", 0.0) if args.bc_weight is None else args.bc_weight)
+    model = AnchoredSAC(
+        "MlpPolicy", env, bc_weight=bc_weight,
         learning_rate=float(training["learning_rate"]),
         buffer_size=int(training["buffer_size"]),
         learning_starts=int(role_config.get("learning_starts", training["learning_starts"])),
@@ -253,7 +265,8 @@ def main() -> None:
     model.observation_mode = observation_mode
     if init_actor is not None:
         model.policy.actor.load_state_dict(init_actor)
-        print(f"Actor initialized from {args.init_policy}", flush=True)
+        model.set_anchor()
+        print(f"Actor initialized from {args.init_policy} (BC anchor weight {bc_weight})", flush=True)
 
     progress = ProgressAndValidation()
     callback_list = [progress, CheckpointCallback(
