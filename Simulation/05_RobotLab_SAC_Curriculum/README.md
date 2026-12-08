@@ -149,6 +149,56 @@ python -m pick_place.benchmark --policy outputs/student_s13/policy_best.zip --st
 python -m pick_place.record_video --policy outputs/student_s13/policy_best.zip --seeds 0-9 --output outputs/student_s13/test_best/simulation.mp4
 ```
 
+### 6. 실물 실행 (ROS 2 노드, 20 Hz)
+
+학생 정책을 실물 팔과 탑캠으로 돌리는 노드다. 핵심 로직(`pick_place/runtime.py`)은 시뮬레이션과 같은 컨트롤러(IK), 큐브 트래커, 관측 생성 코드를 쓴다. `tests/test_runtime.py`가 시뮬레이션 환경과 매 스텝 관측(1e-5)과 관절 목표(1e-9)가 같은지 확인한다. ROS 연결은 `pick_place/ros_node.py`가 맡는다.
+
+| 방향 | 토픽 | 형식 |
+|---|---|---|
+| 입력 | `/joint_states` | `sensor_msgs/JointState`: 관절각(rad), `effort` = 서보 부하 (그리퍼 파지 추정에 사용) |
+| 입력 | `/vision/cube/pose` | `geometry_msgs/PoseStamped` (`yolo/cube_vision` 출력): base_link xy, z축 yaw, `header.stamp` = 촬영 시각 |
+| 입력 | `/policy_runner/enable` | `std_msgs/Bool`: true = 회차 시작, false = 정지 |
+| 출력 | `/joint_targets` | `sensor_msgs/JointState`(name + position). `-p target_message:=float64_array`이면 `Float64MultiArray` |
+| 출력 | `/policy_runner/status`, `/policy_runner/action` | 상태 문자열, 정책 행동 5개 |
+
+```bash
+source /opt/ros/humble/setup.bash
+# 1) 무구동 확인 (기본 dry_run:=true): 목표를 /policy_runner/joint_targets_preview로만 보낸다
+.venv/bin/python -m pick_place.ros_node --ros-args -p policy:=outputs/<student_run>/policy_best.zip
+ros2 topic pub --once /policy_runner/enable std_msgs/msg/Bool "{data: true}"
+ros2 topic echo /policy_runner/joint_targets_preview
+# 2) 실제 구동
+.venv/bin/python -m pick_place.ros_node --ros-args -p policy:=outputs/<student_run>/policy_best.zip -p dry_run:=false
+```
+
+실물에 맞춰야 하는 파라미터:
+
+| 파라미터 | 기본값 | 의미 |
+|---|---|---|
+| `joint_names` | MuJoCo 이름 6개 | 실물 `JointState`의 관절 이름을 MuJoCo 관절 순서대로 |
+| `joint_signs`, `joint_offsets` | 1, 0 | `q_sim = sign × q_real + offset`. 실물 영점·방향이 모델과 다를 때 |
+| `gripper_load_source`, `gripper_load_scale` | effort, 1.0 | 그리퍼 `effort`를 N·m로 바꾸는 배율. 시뮬레이션은 큐브를 쥐면 0.7–3.35 N·m, 판정 기준은 1.0 N·m |
+| `camera_stamp` | header | 카메라와 이 PC의 시계가 맞지 않으면 `receipt`(도착 시각 − `assumed_latency_s`) |
+| `max_joint_age_s`, `camera_timeout_s` | 0.15, 5.0 | 관절 메시지가 이보다 오래되거나, 파지하지 않은 채 검출이 이 시간 동안 없으면 정지 |
+
+안전 동작:
+- 시작 조건은 관절·카메라 메시지가 신선하고, 그리퍼가 열려 있고, 큐브 검출이 있는 것이다.
+- 센서가 끊기거나, 예외가 나거나, 운영자가 끄거나, Ctrl+C·SIGTERM이 오면 그 자리 관절값을 목표로 한 번 보내고 멈춘다.
+- 판정이 없으므로 카메라로 본 큐브 밑면이 목표 안에 있고, 그리퍼가 완전히 열려 있고, 파지가 아닌 상태가 2 s 이어지면 성공으로 보고 마지막 목표를 유지한다. 30 s가 지나면 시간 초과다.
+- 수업 `/joint_targets`는 발행이 끊겨도 마지막 목표를 유지한다. **이 노드의 정지는 물리 비상정지가 아니다.**
+
+**하드웨어 없이 시험하기**: `pick_place/ros_sim_bridge.py`가 MuJoCo로 실물 팔과 탑캠 역할을 하며 같은 토픽을 쓴다. 두 루프는 실물처럼 동기화하지 않는다.
+
+```bash
+export ROS_DOMAIN_ID=77   # 실물 장비와 섞이지 않게
+.venv/bin/python -m pick_place.ros_sim_bridge --ros-args -p seed:=0 &
+.venv/bin/python -m pick_place.ros_node --ros-args -p policy:=<student>.zip -p dry_run:=false &
+ros2 topic pub --once /policy_runner/enable std_msgs/msg/Bool "{data: true}"
+ros2 topic echo --once /sim/result
+```
+
+실물 장비에서는 아직 시험하지 않았다.
+
 ### 비교 실험 옵션
 
 | 옵션 | 효과 |

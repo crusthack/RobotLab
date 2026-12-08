@@ -113,6 +113,8 @@ class ArmController:
         self._grasp_steps = 0
         self._grasped = False
         self._closing_sign = float(np.sign(config.gripper_closed_rad - config.gripper_open_rad))
+        # 실물 실행(runtime.py)에서 서보 present load를 넣는다. None이면 시뮬레이션 actuator 힘을 쓴다.
+        self.measured_gripper_load: float | None = None
 
     # ------------------------------------------------------------- geometry
     def _gripper_axes(self) -> tuple[np.ndarray, np.ndarray]:
@@ -173,6 +175,8 @@ class ArmController:
 
     def gripper_load(self) -> float:
         """그리퍼 서보가 닫는 방향으로 내는 힘 (N·m). 실물에서는 STS3215 present load 읽기값."""
+        if self.measured_gripper_load is not None:
+            return float(self.measured_gripper_load)
         force = float(self.scene.data.actuator_force[self.scene.actuator_ids[GRIPPER]])
         return self._closing_sign * force
 
