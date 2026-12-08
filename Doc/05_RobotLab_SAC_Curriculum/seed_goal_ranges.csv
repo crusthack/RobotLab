@@ -1,0 +1,11 @@
+seed,success,reason,final_goal_status,final_goal_overrun_mm,first_goal_exit_s
+0,False,timeout,outside,2.98848862462954,
+1,False,timeout,outside,9.386843048192727,
+2,False,timeout,outside,18.74675760067942,
+3,False,timeout,inside,0.0,
+4,True,success,inside,0.0,
+5,True,success,inside,0.0,
+6,False,timeout,outside,54.11420586471157,1.300000000000001
+7,False,timeout,outside,15.500371350205231,
+8,True,success,inside,0.0,
+9,False,timeout,outside,43.77978849858504,2.4499999999999518
