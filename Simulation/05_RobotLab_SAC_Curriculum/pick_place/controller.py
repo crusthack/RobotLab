@@ -154,6 +154,13 @@ class ArmController:
         closing = self.scene.base_rotation().T @ (rotation @ self._closing_local)
         return float(np.arctan2(closing[1], closing[0]))
 
+    def jaw_closing_axis(self, data: mujoco.MjData | None = None) -> np.ndarray:
+        """Unit jaw-closing axis in base_link (보상 전용: 기울기로 jaw 정렬 해 둘 중 바른 쪽을 고른다)."""
+        d = data if data is not None else self.scene.data
+        rotation = d.site_xmat[self.scene.eef_site].reshape(3, 3)
+        closing = self.scene.base_rotation().T @ (rotation @ self._closing_local)
+        return closing / max(float(np.linalg.norm(closing)), 1e-12)
+
     def gripper_opening(self) -> float:
         """0 = closed command angle, 1 = open command angle."""
         q = float(self.scene.data.qpos[self.scene.qpos_addr[GRIPPER]])

@@ -4,9 +4,14 @@
 
     release 큐브를 쥔 채 목표 안 작업면 바로 위 -> 열고 물러나기·2초 유지
     place  큐브를 쥔 채 목표 위            -> 내리기·놓기·2초 유지
-    carry  큐브를 쥔 채 집기 영역에서 들어 올림 -> 운반부터
-    grasp  그리퍼를 연 채 큐브 바로 위       -> 집기부터 (jaw 정렬 오차 포함)
-    full   공식 시작 조건 (준비 자세)
+    carry   큐브를 쥔 채 집기 영역에서 들어 올림 -> 운반부터
+    close   그리퍼를 연 채 jaw가 이미 큐브 양옆   -> 닫고 들어 올리기부터
+    descend 그리퍼를 연 채 큐브 위 5–15 mm       -> 내려가 jaw 맞추기부터
+    grasp   그리퍼를 연 채 큐브 위 1.5–4 cm      -> 집기부터 (jaw 정렬 오차 포함)
+    full    공식 시작 조건 (준비 자세)
+
+close·descend는 teacher_s13에서 carry -> grasp 간극을 넘지 못해 추가했다. grasp 단계는 180만 step 동안
+성공 0.05%였고, 학습된 정책은 큐브에서 멀어져 작업 공간 천장에 머물렀다 (시도 실패가 도망보다 손해였음).
 
 시작 상태는 환경 초기화일 뿐, 정책의 행동을 대신 정하지 않는다. 회차가 시작되면 모든 행동은 정책이 낸다.
 '쥔 상태'는 무중력에서 그리퍼를 닫아 만든 뒤 중력을 되돌려 실제로 쥐었는지(두 jaw 접촉, 서보 부하
@@ -28,8 +33,9 @@ from .scene import GRIPPER, WRIST_ROLL
 if TYPE_CHECKING:
     from .env import PickPlaceEnv
 
-STAGES = ("release", "place", "carry", "grasp", "full")
+STAGES = ("release", "place", "carry", "close", "descend", "grasp", "full")
 HELD_STAGES = ("release", "place", "carry")
+OPEN_STAGES = ("close", "descend", "grasp")
 MAX_START_IK_ERROR_M = 0.002
 FOOTPRINT_MARGIN_M = 0.002      # release·place 시작 시 큐브 밑면과 목표 경계 사이 최소 여유
 
@@ -141,9 +147,14 @@ class StartStateGenerator:
         s.data.qvel[:] = 0.0
         return StartState(stage, held=True, lifted=True, carried=carried)
 
-    def _grasp(self, rng: np.random.Generator) -> Optional[StartState]:
+    def _open(self, stage: str, rng: np.random.Generator) -> Optional[StartState]:
+        """그리퍼를 연 채 큐브 위에서 시작 (close·descend·grasp). 단계마다 높이·xy·yaw 오차만 다르다.
+
+        hover_height_m은 grasp point(두 jaw 사이 큐브 중심 목표점)와 큐브 중심의 높이 차이다.
+        0이면 jaw가 이미 큐브 양옆에 있다.
+        """
         env, s, c = self.env, self.env.scene, self.env.controller
-        cfg = self.cfg["grasp"]
+        cfg = self.cfg[stage]
         xy = rng.uniform(env._spawn_low[:2], env._spawn_high[:2])
         yaw = float(rng.uniform(-np.pi, np.pi))
         mujoco.mj_resetData(s.model, s.data)
@@ -164,13 +175,13 @@ class StartStateGenerator:
         if s.cube_has_invalid_contact() or s.contacts().robot_floor:
             return None
         c.reset(q)
-        return StartState("grasp", held=False, lifted=False, carried=False)
+        return StartState(stage, held=False, lifted=False, carried=False)
 
     def generate(self, stage: str, rng: np.random.Generator) -> Optional[StartState]:
         if stage not in STAGES or stage == "full":
             raise ValueError(f"curriculum stage must be one of {STAGES[:-1]}, got {stage!r}")
         for _ in range(int(self.cfg["max_attempts"])):
-            state = self._grasp(rng) if stage == "grasp" else self._held(stage, rng)
+            state = self._open(stage, rng) if stage in OPEN_STAGES else self._held(stage, rng)
             if state is not None:
                 return state
         return None

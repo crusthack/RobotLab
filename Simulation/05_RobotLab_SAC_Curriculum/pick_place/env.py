@@ -337,6 +337,7 @@ class PickPlaceEnv(gym.Env):
             "judge": result.as_dict(),
             "cube_yaw": self.scene.cube_yaw(),
             "jaw_heading": self.controller.jaw_heading(),
+            "jaw_closing_z": float(self.controller.jaw_closing_axis()[2]),
             "robot_floor_contact": contacts.robot_floor,
             "ik_rejected": bool(control.ik_rejected) if control is not None else False,
         }

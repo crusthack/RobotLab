@@ -74,12 +74,12 @@ task:
   # 커리큘럼 시작 상태 (학습 전용). 평가·벤치마크는 항상 full(공식 시작 조건)이다.
   # 과제 끝에 가까운 상태부터 연습한다: release -> place -> carry -> grasp -> full
   curriculum:
-    time_limit_s: {release: 5.0, place: 6.0, carry: 15.0, grasp: 20.0, full: 30.0}
+    time_limit_s: {release: 5.0, place: 6.0, carry: 15.0, close: 16.0, descend: 18.0, grasp: 20.0, full: 30.0}
     # 성공에 필요한 유지 시간. full(검증·평가)은 항상 공식 2 s이다.
     # release는 '목표 안에서 완전히 열고 큐브가 정지한 순간'을 성공으로 본다. 그리퍼 행동은 닫기 명령(>0)이라
     # step마다 독립인 탐색 잡음으로는 열린 상태를 10 step 이상 유지할 확률이 약 1/1000이어서, 유지 시간을
     # 요구하면 성공 표본이 나오지 않았다. 열기를 배운 뒤에는 다시 닫으면 shaping -2, 유지하면 +0.05/step이다.
-    hold_time_s: {release: 0.0, place: 1.0, carry: 2.0, grasp: 2.0, full: 2.0}
+    hold_time_s: {release: 0.0, place: 1.0, carry: 2.0, close: 2.0, descend: 2.0, grasp: 2.0, full: 2.0}
     release:                     # 큐브를 쥔 채 목표 안, 작업면 바로 위 (열고 물러나기만 남음)
       xy_offset_m: 0.010
       bottom_height_m: [0.003, 0.006]
@@ -88,6 +88,15 @@ task:
       bottom_height_m: [0.006, 0.025]
     carry:                       # 큐브를 쥔 채 집기 영역에서 들어 올림
       bottom_height_m: [0.008, 0.035]
+    # close·descend: carry(쥔 상태) -> grasp(1.5–4 cm 위) 간극을 메우는 단계. teacher_s13은 grasp에서 180만 step 정체.
+    close:                       # 그리퍼를 연 채 jaw가 이미 큐브 양옆 (닫고 들어 올리면 carry 상태)
+      hover_height_m: [0.000, 0.004]   # grasp point - 큐브 중심 높이
+      xy_offset_m: 0.003
+      roll_error_rad: 0.08
+    descend:                     # 그리퍼를 연 채 큐브 바로 위 (내려가 jaw를 맞춰야 함)
+      hover_height_m: [0.005, 0.015]
+      xy_offset_m: 0.005
+      roll_error_rad: 0.20
     grasp:                       # 그리퍼를 연 채 큐브 바로 위 (jaw 정렬은 무작위 오차 포함)
       hover_height_m: [0.015, 0.040]
       xy_offset_m: 0.008
@@ -136,7 +145,7 @@ training:
     critic_warmup_steps: 20000   # 이 step 동안 actor를 고정하고 critic만 학습
 
   curriculum:                    # 단계 전환 규칙 (train.py)
-    stages: [release, place, carry, grasp, full]
+    stages: [release, place, carry, close, descend, grasp, full]
     advance_success_rate: 0.6    # 현재 단계 최근 성공률이 이 이상이면 다음 단계 개방
     window_episodes: 100
     frontier_probability: 0.6    # 현재 단계 비율. 나머지는 이전 단계에 균등 배분 (망각 방지)
@@ -149,7 +158,7 @@ distill:                         # 2단계: DAgger (teacher 행동을 학생 관
   batch_size: 256
   learning_rate: 0.0003
   initial_std: 0.2               # 학생 actor의 탐색 표준편차(tanh 이전)를 이 값에 맞춤 -> SAC 미세조정 시작 탐색량
-  stage_probabilities: {release: 0.05, place: 0.1, carry: 0.1, grasp: 0.15, full: 0.6}
+  stage_probabilities: {release: 0.05, place: 0.05, carry: 0.1, close: 0.05, descend: 0.05, grasp: 0.1, full: 0.6}
   validation_episodes: 20
   validation_seed: 60000
 

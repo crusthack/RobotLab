@@ -88,6 +88,27 @@ def test_grasp_start_state_is_open_above_the_cube(env):
     assert info["grasp_point"][2] > info["cube_position"][2]
 
 
+@pytest.mark.parametrize("stage, max_distance", [("close", 0.006), ("descend", 0.017)])
+def test_close_and_descend_start_open_next_to_the_cube(env, stage, max_distance):
+    """carry(쥔 상태)와 grasp(1.5–4 cm 위) 사이 간극을 메우는 단계: 그리퍼는 열려 있고 큐브에 가깝다."""
+    for seed in range(5):
+        _, info = env.reset(seed=seed, options={"start_stage": stage})
+        assert info["start_stage"] == stage
+        assert not info["judge"]["grasped"] and not env.controller.close_command
+        assert np.linalg.norm(info["grasp_point"] - info["cube_position"]) < max_distance
+
+
+def test_closing_from_the_close_stage_grasps_the_cube(env):
+    """close 단계는 닫고 들어 올리기만 남은 상태여야 한다."""
+    lifted = 0
+    for seed in range(5):
+        env.reset(seed=seed, options={"start_stage": "close"})
+        for t in range(30):
+            _, _, _, _, info = env.step(np.array([0.0, 0.0, 1.0 if t >= 10 else 0.0, 0.0, 1.0]))
+        lifted += info["judge"]["grasped"] and info["judge"]["lifted"]
+    assert lifted >= 4
+
+
 def test_curriculum_time_limit(env):
     env.reset(seed=1, options={"start_stage": "place"})
     truncated = terminated = False
@@ -150,6 +171,19 @@ def test_potential_increases_along_the_task():
     held_long, _ = potential(_step(_judge(lifted=True, carried=True, in_goal=True, released=True, resting=True,
                                           hold_time=2.0), goal, goal))
     assert reach < held < over_goal < lowered < opening < placed < held_long
+
+
+def test_approach_potential_prefers_jaws_around_the_cube():
+    """mm 단위 접근에도 potential이 오르고, 닫힘축이 팔 평면 안에 놓인 정렬 해는 덜 받는다."""
+    cube = [0.30, 0.0, 0.0077]
+    def phi(offset, closing_z=0.0):
+        step = _step(_judge(), [0.30, 0.0, 0.0077 + offset], cube)
+        step["jaw_closing_z"] = closing_z
+        return potential(step)[0]
+    assert phi(0.0) - phi(0.005) > 0.05                   # 5 mm 차이에도 의미 있는 차이 (x10 = 보상 0.5 이상)
+    assert phi(0.005) > phi(0.02) > phi(0.04)
+    assert phi(0.0, closing_z=0.0) - phi(0.0, closing_z=0.57) > 0.09
+    assert phi(0.0) < 0.5                                  # 접근 potential은 쥔 상태(0.5~)보다 작다
 
 
 def test_hovering_with_the_cube_is_not_rewarded(env):

@@ -11,6 +11,7 @@
                                           resting, hold_time, bottom_height, stage,
                                           success, failure, timeout, reason)
         "cube_yaw": float, "jaw_heading": float,           # 실제 큐브 yaw, jaw 닫힘축 방향
+        "jaw_closing_z": float,                            # jaw 닫힘축 단위벡터의 z 성분 (0 = 수평)
         "robot_floor_contact": bool,
         "ik_rejected": bool,
     }
@@ -24,13 +25,23 @@ potential (05 기본값)
     여기서는 shaping을 potential 차분 Phi(s') - Phi(s)로만 준다 (Ng et al., 1999 의 차분 형태).
     같은 상태에 머물면 shaping이 0이고 시간 비용만 남으므로 버티기가 이득이 아니다.
     Phi는 과제 순서대로 단조 증가하도록 설계했다:
-        접근(<=0.35) < 파지(0.5~0.9) < 운반 후 내리기(<=1.3) < 목표 안에서 여는 중(1.4) < 해제·정지(1.6~1.8)
+        접근(<=0.45) < 파지(0.5~0.9) < 운반 후 내리기(<=1.3) < 목표 안에서 여는 중(1.4) < 해제·정지(1.6~1.8)
 
     할인 형태 gamma*Phi(s') - Phi(s)를 쓰지 않는 이유:
     할인 형태는 Phi가 높은 상태에 머물기만 해도 step마다 -(1-gamma)*scale*Phi(쥔 상태 약 -0.13)를 준다.
     무한 수평선으로 합하면 '쥐고 버티기'와 '바로 떨어뜨리기'의 가치가 같아지고(-scale*Phi), 떨어뜨린 뒤에는
     어떤 행동도 결과가 같아 SAC 엔트로피 보너스를 안전하게 받을 수 있다. 차분 형태에서는 떨어뜨리면
     즉시 약 -8을 받고, 쥐고 있는 동안은 shaping 0이라 내려놓기를 탐색할 동기가 남는다.
+
+    teacher_s13 이후 바꾼 점 (grasp 단계 180만 step 정체, 정책이 큐브에서 도망쳐 천장에 머묾):
+    - 작업판 접촉 -0.2 -> -0.03/step. 규칙 기반 정책도 성공 회차에서 6~14 step 닿는다 (35° 접근에서 큐브
+      중심 높이로 내려가면 jaw 끝이 닿음). -0.2에서는 잡기 시도 실패(약 -16~-23)가 도망치기(약 -10)보다 손해였다.
+    - 접근 potential에 짧은 거리 항 (1 - tanh(50 d))을 더했다. grasp point는 두 jaw 사이의 큐브 중심
+      목표점이므로, 이 항은 '큐브가 jaw 사이에 들어옴'을 mm 단위 기울기로 알려준다. 기존 tanh(10 d)는
+      2 cm 안쪽에서 거의 평평했다.
+    - jaw 정렬 항 cos(4Δ)는 90°마다 같아, 닫힘축이 팔 평면 안(앞뒤)에 놓여 fixed jaw 끝이 작업면·큐브 윗면에
+      먼저 닿는 해에도 같은 값을 줬다. 닫힘축이 수평에 가까울수록 가중해 controller.aligned_roll이 고르는
+      해(가장 수평인 해)만 최대가 되게 했다.
 """
 
 from __future__ import annotations
@@ -52,8 +63,10 @@ class RewardModel(Protocol):
 # --------------------------------------------------------------------- potential
 POTENTIAL = {
     "scale": 10.0,              # shaping 배율 (Phi 최대 1.8 -> 18)
-    "reach": 0.25,              # 접근: grasp point - 큐브 거리
-    "align": 0.10,              # 접근 중 jaw 정렬 (가까울수록 가중)
+    "reach": 0.20,              # 접근: grasp point - 큐브 거리 (1 - tanh(10 d), cm 단위)
+    "reach_fine": 0.15,         # 접근: jaw 사이에 큐브 (1 - tanh(50 d), mm 단위)
+    "align": 0.10,              # 접근 중 jaw 정렬 (가까울수록, 닫힘축이 수평일수록 가중)
+    "align_tilt_limit": 0.5736, # 닫힘축 |z|가 이 값(sin 35°, 팔 평면 안에 놓인 해)이면 정렬 가중 0
     "grasp": 0.50,              # 두 jaw가 큐브를 쥠
     "goal": 0.40,               # 쥔 채 목표에 가까움
     "height": 0.20,             # 운반 전: 들어 올린 높이 / 운반 후: 내린 깊이 (최대 2배)
@@ -64,7 +77,8 @@ POTENTIAL = {
     "success": 50.0,
     "failure": -10.0,
     "time": -0.02,              # step당 (600 step이면 -12): 빨리 끝내도록
-    "floor_contact": -0.2,      # 01은 -0.02라 작업판을 550 step 누르는 행동이 남았다
+    "floor_contact": -0.03,     # 01은 -0.02로 작업판을 550 step 눌렀으나 지금은 z 하한(0.006)이 막는다.
+                                # -0.2는 잡기 자체를 벌줬다 (teacher_s13: 시도보다 도망이 이득)
     "ik_rejected": -0.05,
     "action_change": -0.01,     # |a_t - a_{t-1}|^2: 실물 서보에 부담이 적은 매끄러운 행동
 }
@@ -77,8 +91,10 @@ def potential(step: dict, hold_time_s: float = 2.0) -> tuple[float, str]:
     reach_distance = _distance(after["grasp_xyz"], after["cube_xyz"])
     goal_distance = _distance(after["cube_xyz"][:2], after["goal_xyz"][:2])
     near = 1.0 - np.tanh(10.0 * reach_distance)
-    align = 0.5 * (1.0 + np.cos(4.0 * (step["cube_yaw"] - step["jaw_heading"])))
-    values = {"reach": k["reach"] * near + k["align"] * align * near}
+    fine = 1.0 - np.tanh(50.0 * reach_distance)
+    level = 1.0 - min(abs(float(step.get("jaw_closing_z", 0.0))) / k["align_tilt_limit"], 1.0)
+    align = level * 0.5 * (1.0 + np.cos(4.0 * (step["cube_yaw"] - step["jaw_heading"])))
+    values = {"reach": k["reach"] * near + k["reach_fine"] * fine + k["align"] * align * near}
     if judge["grasped"]:
         h = float(np.clip(judge["bottom_height"] / k["lift_target_m"], 0.0, 1.0))
         height = (1.0 + (1.0 - h)) if judge["carried"] else h
