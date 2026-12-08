@@ -61,12 +61,15 @@ def run_episode(env: PickPlaceEnv, policy: Policy, seed: int,
     if on_step:
         on_step(env, info)
     episode_return, ik_rejected, floor_contacts = 0.0, 0, 0
+    max_press, max_sink = 0.0, 0.0
     done = False
     while not done:
         observation, reward, terminated, truncated, info = env.step(policy(observation))
         episode_return += reward
         ik_rejected += int(info["ik_rejected"])
         floor_contacts += int(info["robot_floor_contact"])
+        max_press = max(max_press, info["cube_floor_force_n"] + info["robot_floor_force_n"])
+        max_sink = max(max_sink, info["cube_sink_m"])
         done = terminated or truncated
         if on_step:
             on_step(env, info)
@@ -86,6 +89,8 @@ def run_episode(env: PickPlaceEnv, policy: Policy, seed: int,
         "return": round(episode_return, 3),
         "ik_rejected_steps": ik_rejected,
         "robot_floor_contact_steps": floor_contacts,
+        "max_surface_force_n": round(max_press, 2),
+        "max_cube_sink_mm": round(1e3 * max_sink, 2),
         "final_cube_x_m": round(float(info["cube_position"][0]), 4),
         "final_cube_y_m": round(float(info["cube_position"][1]), 4),
     }
@@ -117,6 +122,9 @@ def evaluate(env: PickPlaceEnv, policy: Policy, seeds: list[int],
         "stages": {s.name: stages.count(s.name) for s in Stage},
         "mean_success_time_s": (float(np.mean([r["sim_time_s"] for r in rows if r["success"]]))
                                 if successes else None),
+        "max_surface_force_n": max((r["max_surface_force_n"] for r in rows), default=0.0),
+        "mean_max_surface_force_n": float(np.mean([r["max_surface_force_n"] for r in rows])) if rows else 0.0,
+        "max_cube_sink_mm": max((r["max_cube_sink_mm"] for r in rows), default=0.0),
         "reward_type": env.reward_type,
         "environment_version": env.environment_version,
     }
@@ -164,7 +172,7 @@ def load_policy(args, env: PickPlaceEnv) -> tuple[Policy, Path, Optional[Callabl
     if version is not None and version != env.environment_version:
         raise ValueError(f"policy was trained on {version}, environment is {env.environment_version}")
     mode = getattr(model, "observation_mode", "student")
-    env.set_observation_mode(mode)
+    env.set_observation_mode(mode, getattr(model, "student_history", 1))
     if model.observation_space.shape != env.observation_space.shape:
         raise ValueError(f"policy observation shape {model.observation_space.shape} does not match "
                          f"{mode} environment {env.observation_space.shape}")

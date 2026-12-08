@@ -21,7 +21,9 @@ task:
   workspace:
     eef_x: [0.20, 0.43]          # grasp point 이동 범위
     eef_y: [-0.12, 0.12]
-    eef_z: [0.006, 0.080]        # 하한: 놓인 큐브 중심(약 0.0077) 바로 아래. 01의 0.000은 작업판을 누르는 행동을 허용했다
+    eef_z: [0.012, 0.080]        # 하한: 놓인 큐브 중심(약 0.0077) + 4.3 mm. 35° 접근에서 fixed jaw 끝은 grasp point보다
+                                 # 최대 15.5 mm(평균 약 13 mm) 아래에 있어, 이보다 낮추면 jaw가 작업면을 누른다.
+                                 # 0.006(teacher_s13_v2)에서는 말랑한 작업면에 jaw·큐브를 눌러 넣는 해를 배웠다
     cube_x: [0.14, 0.50]         # 큐브 중심이 벗어나면 실패
     cube_y: [-0.18, 0.18]
 
@@ -80,6 +82,9 @@ task:
     # step마다 독립인 탐색 잡음으로는 열린 상태를 10 step 이상 유지할 확률이 약 1/1000이어서, 유지 시간을
     # 요구하면 성공 표본이 나오지 않았다. 열기를 배운 뒤에는 다시 닫으면 shaping -2, 유지하면 +0.05/step이다.
     hold_time_s: {release: 0.0, place: 1.0, carry: 2.0, close: 2.0, descend: 2.0, grasp: 2.0, full: 2.0}
+    # 쥔 상태(release·place·carry)의 grasp point - 큐브 중심 높이. 정책이 집는 높이(eef_z 하한 이상)와 맞춘다.
+    # 큐브 중심을 쥐면 작업면 위에 내려놓을 수 없다 (grasp point가 eef_z 하한 0.012에 막혀 밑면이 4 mm 뜸).
+    held_grasp_height_m: [0.0045, 0.0075]
     release:                     # 큐브를 쥔 채 목표 안, 작업면 바로 위 (열고 물러나기만 남음)
       xy_offset_m: 0.010
       bottom_height_m: [0.003, 0.006]
@@ -90,15 +95,15 @@ task:
       bottom_height_m: [0.008, 0.035]
     # close·descend: carry(쥔 상태) -> grasp(1.5–4 cm 위) 간극을 메우는 단계. teacher_s13은 grasp에서 180만 step 정체.
     close:                       # 그리퍼를 연 채 jaw가 이미 큐브 양옆 (닫고 들어 올리면 carry 상태)
-      hover_height_m: [0.000, 0.004]   # grasp point - 큐브 중심 높이
+      hover_height_m: [0.0045, 0.008]  # grasp point - 큐브 중심 높이 (eef_z 하한 0.012 = 중심 + 4.3 mm)
       xy_offset_m: 0.003
       roll_error_rad: 0.08
     descend:                     # 그리퍼를 연 채 큐브 바로 위 (내려가 jaw를 맞춰야 함)
-      hover_height_m: [0.005, 0.015]
+      hover_height_m: [0.010, 0.020]
       xy_offset_m: 0.005
       roll_error_rad: 0.20
     grasp:                       # 그리퍼를 연 채 큐브 바로 위 (jaw 정렬은 무작위 오차 포함)
-      hover_height_m: [0.015, 0.040]
+      hover_height_m: [0.020, 0.045]
       xy_offset_m: 0.008
       roll_error_rad: 0.35
     settle_s: 0.30               # 쥔 상태를 만들 때 무중력으로 그리퍼를 닫는 시간
@@ -160,6 +165,7 @@ distill:                         # 2단계: DAgger (teacher 행동을 학생 관
   batch_size: 256
   learning_rate: 0.0003
   initial_std: 0.2               # 학생 actor의 탐색 표준편차(tanh 이전)를 이 값에 맞춤 -> SAC 미세조정 시작 탐색량
+  student_history: 4             # 학생이 이어 붙여 보는 최근 관측 수 (0.2 s). 1 = 이력 없음 (distill_s13_v4까지)
   stage_probabilities: {release: 0.05, place: 0.05, carry: 0.1, close: 0.05, descend: 0.05, grasp: 0.1, full: 0.6}
   validation_episodes: 20
   validation_seed: 60000

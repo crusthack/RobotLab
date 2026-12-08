@@ -37,11 +37,11 @@ def test_gripper_closes_only_on_policy_command(env):
     assert env.controller.close_command
 
 
-def test_workspace_floor_keeps_grasp_point_above_cube_center_minus_2mm(env):
+def test_workspace_floor_keeps_grasp_point_above_cube_center_plus_4mm(env):
     env.reset(seed=0)
     for _ in range(60):
         env.step(np.array([0.0, 0.0, -1.0, 0.0, -1.0]))
-    assert env.controller.grasp_point()[2] >= 0.006 - 1e-3
+    assert env.controller.grasp_point()[2] >= 0.012 - 1e-3
 
 
 # ------------------------------------------------------------------ observations
@@ -88,9 +88,9 @@ def test_grasp_start_state_is_open_above_the_cube(env):
     assert info["grasp_point"][2] > info["cube_position"][2]
 
 
-@pytest.mark.parametrize("stage, max_distance", [("close", 0.006), ("descend", 0.017)])
+@pytest.mark.parametrize("stage, max_distance", [("close", 0.010), ("descend", 0.022)])
 def test_close_and_descend_start_open_next_to_the_cube(env, stage, max_distance):
-    """carry(쥔 상태)와 grasp(1.5–4 cm 위) 사이 간극을 메우는 단계: 그리퍼는 열려 있고 큐브에 가깝다."""
+    """carry(쥔 상태)와 grasp(2–4.5 cm 위) 사이 간극을 메우는 단계: 그리퍼는 열려 있고 큐브에 가깝다."""
     for seed in range(5):
         _, info = env.reset(seed=seed, options={"start_stage": stage})
         assert info["start_stage"] == stage
@@ -120,7 +120,10 @@ def test_curriculum_time_limit(env):
 
 def test_curriculum_hold_time_is_short_only_before_full(env):
     assert env._hold_times["release"] < env._hold_times["full"] == env.judge.cfg.hold_time == 2.0
-    _, info = env.reset(seed=0, options={"start_stage": "release"})
+    for seed in range(10):                                # release 생성은 시도당 약 17%라 드물게 full로 대체된다
+        _, info = env.reset(seed=seed, options={"start_stage": "release"})
+        if info["start_stage"] == "release":
+            break
     assert info["start_stage"] == "release"
     for t in range(100):                                  # 열고 그대로 있기
         _, _, terminated, truncated, info = env.step(np.array([0.0, 0.0, 0.0, 0.0, -1.0]))
@@ -247,10 +250,13 @@ def test_randomization_keeps_the_start_state(stage):
     """mj_setConst가 qpos를 기본 자세로 덮어써 무작위화 회차가 모두 같은 자리에서 시작하던 버그의 회귀 시험."""
     plain, randomized = PickPlaceEnv(), PickPlaceEnv(randomize=True)
     compared = 0
-    for seed in range(5):
+    for seed in range(8):
         _, a = plain.reset(seed=seed, options={"start_stage": stage})
         _, b = randomized.reset(seed=seed, options={"start_stage": stage})
         if a["start_stage"] != stage or b["start_stage"] != stage:   # 생성 실패 시 full 대체 (release에서 드묾)
+            continue
+        # 쥔 상태 생성은 질량·마찰이 달라 다른 시도에서 성공할 수 있다 (그러면 다른 배치). 같은 시도끼리만 비교한다.
+        if plain._start_generator.last_attempt != randomized._start_generator.last_attempt:
             continue
         compared += 1
         if stage == "full":                               # 같은 Seed면 같은 공식 배치
@@ -278,3 +284,52 @@ def test_randomization_resamples_from_nominal():
     _, info = plain.reset(seed=0)
     assert info["randomization"] == {}
     assert plain.scene.model.body_mass[plain.scene.cube_body] == pytest.approx(nominal)
+
+
+# ------------------------------------------------------------------ work surface (2026-12-08 physics fix)
+def test_work_surface_is_rigid_under_a_hard_press():
+    """기본 접촉값에서는 11 g 큐브가 20 N에 9 mm 들어가고 50 N이면 작업면을 뚫었다 (정책이 이 허점을 배움)."""
+    import mujoco
+    environment = PickPlaceEnv()
+    environment.reset(seed=0)
+    s = environment.scene
+    for k in range(500):                                  # 0.2 s에 걸쳐 100 N까지 (계단 입력은 11 g 큐브를 튕겨 보냄)
+        s.data.xfrc_applied[s.cube_body, 2] = -100.0 * min(k / 100.0, 1.0)
+        mujoco.mj_step(s.model, s.data)
+    s.data.xfrc_applied[:] = 0.0
+    assert s.surface_z - s.cube_corners()[:, 2].min() < 0.0005
+    assert s.contacts().cube_floor_force > 50.0
+
+
+def test_press_penalty_spares_light_contact_and_is_capped():
+    from pick_place.reward import press_penalty
+    assert press_penalty({"cube_floor_force": 0.11, "robot_floor_force": 0.0}) == 0.0     # 큐브 무게만
+    assert press_penalty({"cube_floor_force": 12.0, "robot_floor_force": 0.0}) == pytest.approx(POTENTIAL["press"])
+    assert press_penalty({"cube_floor_force": 129.0, "robot_floor_force": 5.0}) == POTENTIAL["press_cap"]
+    assert POTENTIAL["press_cap"] >= 5 * POTENTIAL["time"]                               # 잡기 시도를 막지 않는 상한
+
+
+# ------------------------------------------------------------------ student observation history
+def test_student_history_stacks_recent_observations_oldest_first():
+    from pick_place.observation import STUDENT_SIZE
+    environment = PickPlaceEnv(observation_mode="student", student_history=4)
+    assert environment.observation_space.shape == (4 * STUDENT_SIZE,)
+    first, _ = environment.reset(seed=0)
+    frames = first.reshape(4, STUDENT_SIZE)
+    assert np.array_equal(frames[0], frames[3])                       # 회차 시작: 첫 관측으로 채움
+    singles = [frames[3]]
+    for _ in range(5):
+        stacked, *_ = environment.step(np.array([0.5, 0.0, -0.5, 0.0, -1.0]))
+        singles.append(environment.last_observations()["teacher"][:STUDENT_SIZE])
+        assert np.array_equal(stacked.reshape(4, STUDENT_SIZE)[-1], singles[-1])
+    assert np.array_equal(stacked.reshape(4, STUDENT_SIZE), np.stack(singles[-4:]))
+    assert np.array_equal(environment.last_observations()["student"], stacked)
+    again, _ = environment.reset(seed=1)                               # 이전 회차 관측이 남지 않음
+    assert np.array_equal(again.reshape(4, STUDENT_SIZE)[0], again.reshape(4, STUDENT_SIZE)[3])
+
+
+def test_history_one_is_the_original_student_observation():
+    plain, single = PickPlaceEnv(), PickPlaceEnv(student_history=1)
+    a, _ = plain.reset(seed=2)
+    b, _ = single.reset(seed=2)
+    assert np.array_equal(a, b)

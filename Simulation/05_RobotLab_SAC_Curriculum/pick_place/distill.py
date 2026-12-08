@@ -2,6 +2,7 @@
 
     python -m pick_place.distill --teacher outputs/teacher_s13/policy_best.zip --run-name distill_s13
     python -m pick_place.distill --teacher ... --run-name smoke --rounds 1 --episodes 4 --validation-episodes 2
+    python -m pick_place.distill --teacher ... --run-name distill_h4 --history 4   # 학생이 최근 4 step 관측을 봄
 
 teacher는 train.py --role teacher로 학습한 SAC 정책(특권 관측)이다. 규칙 기반 정책은 쓰지 않는다.
 매 회차 학생과 teacher를 섞어 실행하고(teacher 비율은 회차마다 감소), 방문한 모든 상태에 대해
@@ -34,16 +35,16 @@ DAGGER_SEED_START = 200_000
 _worker: dict = {}
 
 
-def _init_worker(teacher_path: str, stage_probabilities: dict, randomize: bool) -> None:
+def _init_worker(teacher_path: str, stage_probabilities: dict, randomize: bool, history: int) -> None:
     import torch
     from stable_baselines3 import SAC
     torch.set_num_threads(1)
-    train_env = PickPlaceEnv(observation_mode="student", randomize=randomize)
+    train_env = PickPlaceEnv(observation_mode="student", randomize=randomize, student_history=history)
     train_env.set_curriculum(stage_probabilities)
     _worker.update(
         teacher=SAC.load(teacher_path, device="cpu"),
         train_env=train_env,
-        validation_env=PickPlaceEnv(observation_mode="student"),
+        validation_env=PickPlaceEnv(observation_mode="student", student_history=history),
         student=None, student_path=None,
     )
 
@@ -107,11 +108,14 @@ def main() -> None:
     parser.add_argument("--episodes", type=int, default=None, help="episodes per round")
     parser.add_argument("--validation-episodes", type=int, default=None)
     parser.add_argument("--no-randomize", action="store_true")
+    parser.add_argument("--history", type=int, default=None,
+                        help="학생이 이어 붙여 보는 최근 관측 수 (기본: config distill.student_history)")
     args = parser.parse_args()
 
     config = load_config()
     cfg, training = config["distill"], config["training"]
     rounds = int(args.rounds or cfg["rounds"])
+    history = int(args.history or cfg.get("student_history", 1))
     episodes = int(args.episodes or cfg["episodes_per_round"])
     shares = list(cfg["teacher_share"])
     if len(shares) < rounds:
@@ -135,7 +139,7 @@ def main() -> None:
     rng = np.random.default_rng(int(training["seed"]))
     student_config = training["student"]
     student = SAC(
-        "MlpPolicy", PickPlaceEnv(observation_mode="student"),
+        "MlpPolicy", PickPlaceEnv(observation_mode="student", student_history=history),
         learning_rate=float(training["learning_rate"]), buffer_size=1, learning_starts=0,
         batch_size=int(training["batch_size"]), gamma=float(training["gamma"]),
         ent_coef=student_config.get("ent_coef", training["ent_coef"]),
@@ -144,6 +148,7 @@ def main() -> None:
     )
     student.environment_version = ENVIRONMENT_VERSION
     student.observation_mode = "student"
+    student.student_history = history
     actor = student.policy.actor
     optimizer = torch.optim.Adam(actor.parameters(), lr=float(cfg["learning_rate"]))
     target_log_std = float(np.log(float(cfg.get("initial_std", 0.2))))
@@ -158,14 +163,14 @@ def main() -> None:
     context = multiprocessing.get_context("fork")
     with ProcessPoolExecutor(args.workers, mp_context=context, initializer=_init_worker,
                              initargs=(str(args.teacher), dict(cfg["stage_probabilities"]),
-                                       not args.no_randomize)) as pool:
+                                       not args.no_randomize, history)) as pool:
         teacher_rows = list(pool.map(_validate, [(s, None, "teacher") for s in validation_seeds]))
         teacher_score = _summary(teacher_rows)
         (run_directory / "teacher_validation.json").write_text(json.dumps(
             {"success_rate": teacher_score[0], "mean_stage": teacher_score[1], "rows": teacher_rows},
             indent=2, ensure_ascii=False), encoding="utf-8")
-        print(f"teacher validation(full) success={teacher_score[0]:.0%} mean_stage={teacher_score[1]:.2f}",
-              flush=True)
+        print(f"teacher validation(full) success={teacher_score[0]:.0%} mean_stage={teacher_score[1]:.2f} "
+              f"| student history={history}", flush=True)
 
         current: Optional[str] = None
         for k in range(1, rounds + 1):
@@ -206,6 +211,7 @@ def main() -> None:
                   f"mean_stage={score[1]:.2f} | elapsed {elapsed:.0f}s", flush=True)
 
     metrics = {"teacher": str(args.teacher), "teacher_validation": teacher_score, "rounds": rounds,
+               "student_history": history,
                "best_round": best_path.name if best_path else None,
                "best_validation": {"success_rate": best[0], "mean_stage": best[1]},
                "samples": int(sum(len(a) for a in data_x)), "seconds": time.monotonic() - started}

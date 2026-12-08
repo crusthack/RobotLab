@@ -6,8 +6,8 @@
     place  큐브를 쥔 채 목표 위            -> 내리기·놓기·2초 유지
     carry   큐브를 쥔 채 집기 영역에서 들어 올림 -> 운반부터
     close   그리퍼를 연 채 jaw가 이미 큐브 양옆   -> 닫고 들어 올리기부터
-    descend 그리퍼를 연 채 큐브 위 5–15 mm       -> 내려가 jaw 맞추기부터
-    grasp   그리퍼를 연 채 큐브 위 1.5–4 cm      -> 집기부터 (jaw 정렬 오차 포함)
+    descend 그리퍼를 연 채 큐브 위 10–20 mm      -> 내려가 jaw 맞추기부터
+    grasp   그리퍼를 연 채 큐브 위 2–4.5 cm      -> 집기부터 (jaw 정렬 오차 포함)
     full    공식 시작 조건 (준비 자세)
 
 close·descend는 teacher_s13에서 carry -> grasp 간극을 넘지 못해 추가했다. grasp 단계는 180만 step 동안
@@ -37,6 +37,7 @@ STAGES = ("release", "place", "carry", "close", "descend", "grasp", "full")
 HELD_STAGES = ("release", "place", "carry")
 OPEN_STAGES = ("close", "descend", "grasp")
 MAX_START_IK_ERROR_M = 0.002
+MAX_START_FLOOR_DEPTH_M = 0.0005   # 시작 자세에서 jaw가 작업면에 들어간 깊이 한도 (단단한 작업면이 튕겨냄)
 FOOTPRINT_MARGIN_M = 0.002      # release·place 시작 시 큐브 밑면과 목표 경계 사이 최소 여유
 
 
@@ -52,6 +53,7 @@ class StartStateGenerator:
     def __init__(self, env: "PickPlaceEnv") -> None:
         self.env = env
         self.cfg = env.task_config["curriculum"]
+        self.last_attempt = 0       # 마지막 generate()가 성공한 시도 번호 (1부터, 실패면 0)
 
     # ------------------------------------------------------------- helpers
     def _arm_pose(self, target: np.ndarray, cube_yaw: float, roll_error: float,
@@ -114,16 +116,17 @@ class StartStateGenerator:
             xy = rng.uniform(env._spawn_low[:2], env._spawn_high[:2])
         bottom = float(rng.uniform(*cfg["bottom_height_m"]))
         center = np.array([xy[0], xy[1], s.surface_z + s.cube_half[2] + bottom])
+        grasp_height = float(rng.uniform(*self.cfg["held_grasp_height_m"]))
 
         mujoco.mj_resetData(s.model, s.data)
-        q = self._arm_pose(center, yaw, 0.0, rng)
+        q = self._arm_pose(center + np.array([0.0, 0.0, grasp_height]), yaw, 0.0, rng)
         if q is None:
             return None
         q[GRIPPER] = c.cfg.gripper_open_rad
         s.set_robot(q)
         s.place_cube(xy, yaw, lift=bottom)
         mujoco.mj_forward(s.model, s.data)
-        if s.cube_has_invalid_contact():
+        if s.cube_has_invalid_contact() or s.contacts().robot_floor_depth > MAX_START_FLOOR_DEPTH_M:
             return None
         c.reset(q)
         self._settle_closed()
@@ -180,9 +183,11 @@ class StartStateGenerator:
     def generate(self, stage: str, rng: np.random.Generator) -> Optional[StartState]:
         if stage not in STAGES or stage == "full":
             raise ValueError(f"curriculum stage must be one of {STAGES[:-1]}, got {stage!r}")
-        for _ in range(int(self.cfg["max_attempts"])):
+        self.last_attempt = 0
+        for attempt in range(1, int(self.cfg["max_attempts"]) + 1):
             state = self._open(stage, rng) if stage in OPEN_STAGES else self._held(stage, rng)
             if state is not None:
+                self.last_attempt = attempt
                 return state
         return None
 

@@ -28,7 +28,7 @@ from . import ENVIRONMENT_VERSION
 from .controller import ArmController, ControlConfig
 from .curriculum import STAGES, StartState, StartStateGenerator
 from .judge import JudgeConfig, JudgeResult, JudgeSnapshot, PickPlaceJudge
-from .observation import ACTION_SIZE, OBSERVATION_MODES, ObservationBuilder
+from .observation import ACTION_SIZE, OBSERVATION_MODES, ObservationBuilder, StudentHistory
 from .perception import CubeEstimate, CubeTracker, PerceptionConfig, SimTopCameraDetector
 from .reward import make_reward
 from .scene import GRIPPER, WRIST_ROLL, ContactSummary, Scene, project_directory
@@ -53,6 +53,7 @@ class PickPlaceEnv(gym.Env):
         render_mode: Optional[str] = None,
         render_camera: str = "demo_view",
         render_size: tuple[int, int] = (960, 720),
+        student_history: int = 1,
     ) -> None:
         super().__init__()
         if render_mode not in (None, "rgb_array"):
@@ -99,7 +100,8 @@ class PickPlaceEnv(gym.Env):
             self.scene.joint_range, task["workspace"], task["goal"]["center_xy"],
             age_scale_s=self.perception_config.age_scale_s,
         )
-        self.observation_space = ObservationBuilder.space(observation_mode)
+        self._student_history = StudentHistory(student_history)
+        self.observation_space = ObservationBuilder.space(observation_mode, student_history)
         self.action_space = spaces.Box(low=-1.0, high=1.0, shape=(ACTION_SIZE,), dtype=np.float32)
 
         # Curriculum (training only; default = official start condition only)
@@ -132,9 +134,17 @@ class PickPlaceEnv(gym.Env):
         self._contacts = ContactSummary()
         self._renderer: Optional[mujoco.Renderer] = None
 
-    def set_observation_mode(self, mode: str) -> None:
-        """Switch student/teacher observation (평가 도구가 불러온 정책에 맞출 때)."""
-        self.observation_space = ObservationBuilder.space(mode)
+    @property
+    def student_history(self) -> int:
+        return self._student_history.length
+
+    def set_observation_mode(self, mode: str, student_history: Optional[int] = None) -> None:
+        """Switch student/teacher observation and the student history length (평가 도구가 불러온 정책에 맞출 때).
+
+        history를 바꾸면 다음 reset부터 적용된다."""
+        if student_history is not None and int(student_history) != self.student_history:
+            self._student_history = StudentHistory(student_history)
+        self.observation_space = ObservationBuilder.space(mode, self.student_history)
         self.observation_mode = mode
 
     # ------------------------------------------------------------------ curriculum API
@@ -224,7 +234,7 @@ class PickPlaceEnv(gym.Env):
         self._reward.reset(self._reward_step(self._positions(), self._positions(), self._previous_action,
                                              self._previous_action, self._judge_result, self._contacts, None))
         info = self._info({}, 0.0, None)
-        return self._observation(), info
+        return self._observation(reset=True), info
 
     def step(self, action: np.ndarray):
         action = np.asarray(action, dtype=np.float64).reshape(-1)
@@ -339,6 +349,8 @@ class PickPlaceEnv(gym.Env):
             "jaw_heading": self.controller.jaw_heading(),
             "jaw_closing_z": float(self.controller.jaw_closing_axis()[2]),
             "robot_floor_contact": contacts.robot_floor,
+            "cube_floor_force": float(contacts.cube_floor_force),
+            "robot_floor_force": float(contacts.robot_floor_force),
             "ik_rejected": bool(control.ik_rejected) if control is not None else False,
         }
 
@@ -389,17 +401,21 @@ class PickPlaceEnv(gym.Env):
         student = self.student_observation() if student is None else student
         return np.concatenate((student, self.privileged_observation())).astype(np.float32)
 
-    def _observation(self) -> np.ndarray:
+    def _observation(self, reset: bool = False) -> np.ndarray:
         student = self.student_observation()
         self._last_student_observation = student
+        history = self._student_history
+        self._last_student_stack = history.reset(student) if reset else history.push(student)
         if self.observation_mode == "student":
-            return student
+            return self._last_student_stack
         return self.teacher_observation(student)
 
     def last_observations(self) -> dict[str, np.ndarray]:
-        """Both views of the most recent observation (DAgger: student acts, teacher labels)."""
+        """Both views of the most recent observation (DAgger: student acts, teacher labels).
+
+        student는 학생 정책의 입력(이력 포함), teacher는 현재 학생 관측 + 특권 정보다."""
         student = self._last_student_observation
-        return {"student": student, "teacher": self.teacher_observation(student)}
+        return {"student": self._last_student_stack, "teacher": self.teacher_observation(student)}
 
     def _info(self, terms: dict, reward: float, control) -> dict[str, Any]:
         s, c, r = self.scene, self.controller, self._judge_result
@@ -427,6 +443,9 @@ class PickPlaceEnv(gym.Env):
             "ik_error": float(control.ik_error) if control else 0.0,
             "ik_rejected": bool(control.ik_rejected) if control else False,
             "robot_floor_contact": bool(self._contacts.robot_floor),
+            "cube_floor_force_n": float(self._contacts.cube_floor_force),
+            "robot_floor_force_n": float(self._contacts.robot_floor_force),
+            "cube_sink_m": float(max(s.surface_z - s.cube_corners()[:, 2].min(), 0.0)),
             "randomization": dict(self._randomization_sample),
             "reward_terms": dict(terms),
             "reward": float(reward),

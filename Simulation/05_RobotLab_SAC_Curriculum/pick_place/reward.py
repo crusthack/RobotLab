@@ -13,6 +13,7 @@
         "cube_yaw": float, "jaw_heading": float,           # 실제 큐브 yaw, jaw 닫힘축 방향
         "jaw_closing_z": float,                            # jaw 닫힘축 단위벡터의 z 성분 (0 = 수평)
         "robot_floor_contact": bool,
+        "cube_floor_force": float, "robot_floor_force": float,   # 작업면 법선력 (N)
         "ik_rejected": bool,
     }
 
@@ -42,6 +43,13 @@ potential (05 기본값)
     - jaw 정렬 항 cos(4Δ)는 90°마다 같아, 닫힘축이 팔 평면 안(앞뒤)에 놓여 fixed jaw 끝이 작업면·큐브 윗면에
       먼저 닿는 해에도 같은 값을 줬다. 닫힘축이 수평에 가까울수록 가중해 controller.aligned_roll이 고르는
       해(가장 수평인 해)만 최대가 되게 했다.
+
+    teacher_s13_v2 이후 바꾼 점 (작업면 물리 수정, 2026-12-08):
+    - 작업면 접촉이 말랑해 큐브가 최대 10.7 mm, jaw가 4.3 mm 작업면 아래로 들어갔고, 정책은 jaw로 큐브를 눌러 넣어
+      쥐었다. 바닥을 단단하게 고친 뒤(physicai_arm.xml) 같은 정책은 파고들지 못하는 대신 큐브를 최대 129 N으로
+      작업면에 눌렀다. 실물 서보·작업면에 무리가 가는 동작이라 '누름' 벌점을 더했다: 큐브-작업면 법선력 중 무게를
+      넘는 부분과 로봇-작업면 법선력을 합쳐, 여유(press_free_n)를 넘는 10 N마다 press를 주고 press_cap에서 자른다.
+      파지 시도 자체를 벌주지 않도록 상한을 시간 비용의 5배로 두었다 (teacher_s13에서 -0.2/step은 도망을 낳았다).
 """
 
 from __future__ import annotations
@@ -79,6 +87,9 @@ POTENTIAL = {
     "time": -0.02,              # step당 (600 step이면 -12): 빨리 끝내도록
     "floor_contact": -0.03,     # 01은 -0.02로 작업판을 550 step 눌렀으나 지금은 z 하한(0.006)이 막는다.
                                 # -0.2는 잡기 자체를 벌줬다 (teacher_s13: 시도보다 도망이 이득)
+    "press": -0.02,             # 작업면 누름 힘 10 N당 (아래 두 값과 함께)
+    "press_free_n": 2.0,        # 이 힘까지는 벌점 없음 (가볍게 닿기·내려놓기 충격)
+    "press_cap": -0.10,         # step당 하한 (약 50 N 이상)
     "ik_rejected": -0.05,
     "action_change": -0.01,     # |a_t - a_{t-1}|^2: 실물 서보에 부담이 적은 매끄러운 행동
 }
@@ -109,6 +120,14 @@ def potential(step: dict, hold_time_s: float = 2.0) -> tuple[float, str]:
     return float(values[best]), best
 
 
+def press_penalty(step: dict) -> float:
+    """작업면을 누르는 힘에 대한 벌점 (<= 0). 큐브 무게(약 0.1 N)는 cube_floor_force에 늘 포함된다."""
+    k = POTENTIAL
+    force = float(step.get("cube_floor_force", 0.0)) + float(step.get("robot_floor_force", 0.0))
+    excess = max(force - k["press_free_n"], 0.0)
+    return max(k["press"] * excess / 10.0, k["press_cap"])
+
+
 class PotentialReward:
     def __init__(self, gamma: float, hold_time_s: float = 2.0) -> None:
         self.gamma = float(gamma)
@@ -128,6 +147,7 @@ class PotentialReward:
             "failure": k["failure"] * float(judge["failure"]),
             "time": k["time"],
             "floor_contact": k["floor_contact"] * float(step["robot_floor_contact"]),
+            "press": press_penalty(step),
             "ik_rejected": k["ik_rejected"] * float(step["ik_rejected"]),
             "action_change": k["action_change"] * float(change @ change),
         }

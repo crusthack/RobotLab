@@ -11,9 +11,18 @@ student (실물 배포용): 실물에서도 얻을 수 있는 값만 넣는다. 
 teacher (시뮬레이션 학습 전용): student 관측 뒤에 특권 정보를 덧붙인다.
     실제 큐브 위치·yaw·속도, 두 jaw 접촉(파지), 큐브-작업면 접촉, 판정 래치(들어 올림·운반), 밑면 높이.
     teacher는 실물에 올리지 않는다. 학생은 DAgger로 teacher 행동을 배운 뒤 student 관측만으로 SAC 미세조정한다.
+
+학생 관측 이력 (history)
+    학생 정책은 최근 history개의 학생 관측을 이어 붙여 볼 수 있다 (오래된 것 -> 최신, 회차 시작 때 첫 관측으로 채움).
+    history=1이면 기존 29차원과 같다. 정책 파일에 student_history로 저장되고 평가·실물 실행이 그 값을 따른다.
+    도입 이유 (2026-12-09): 학생은 선생이 보는 jaw 접촉·판정 래치 대신 3 step 늦게 바뀌는 서보 부하 파지 추정만
+    보고, DAgger·미세조정 모두 약 45%에서 정체했다. 몇 step의 그리퍼 열림·관절 변화로 파지 여부를 더 빨리
+    추정할 수 있게 한다.
 """
 
 from __future__ import annotations
+
+from collections import deque
 
 from gymnasium import spaces
 import numpy as np
@@ -60,6 +69,35 @@ def _sin_cos_4x(angle: float) -> list[float]:
     return [float(np.sin(4.0 * angle)), float(np.cos(4.0 * angle))]
 
 
+def check_history(history: int) -> int:
+    history = int(history)
+    if history < 1:
+        raise ValueError(f"student history must be >= 1, got {history}")
+    return history
+
+
+class StudentHistory:
+    """최근 length개의 학생 관측을 이어 붙인 벡터 (오래된 것 -> 최신)."""
+
+    def __init__(self, length: int = 1) -> None:
+        self.length = check_history(length)
+        self._frames: deque = deque(maxlen=self.length)
+
+    def reset(self, observation: np.ndarray) -> np.ndarray:
+        self._frames.clear()
+        self._frames.extend([np.asarray(observation, dtype=np.float32)] * self.length)
+        return self.vector()
+
+    def push(self, observation: np.ndarray) -> np.ndarray:
+        if not self._frames:
+            return self.reset(observation)
+        self._frames.append(np.asarray(observation, dtype=np.float32))
+        return self.vector()
+
+    def vector(self) -> np.ndarray:
+        return np.concatenate(self._frames).astype(np.float32)
+
+
 class ObservationBuilder:
     def __init__(self, joint_ranges: np.ndarray, workspace: dict, goal_center_xy: np.ndarray,
                  age_scale_s: float = 1.0) -> None:
@@ -70,10 +108,10 @@ class ObservationBuilder:
         self.goal_center_xy = np.asarray(goal_center_xy, dtype=np.float64)
 
     @staticmethod
-    def space(mode: str) -> spaces.Box:
+    def space(mode: str, history: int = 1) -> spaces.Box:
         if mode not in OBSERVATION_MODES:
             raise ValueError(f"observation mode must be one of {OBSERVATION_MODES}, got {mode!r}")
-        size = STUDENT_SIZE if mode == "student" else TEACHER_SIZE
+        size = STUDENT_SIZE * check_history(history) if mode == "student" else TEACHER_SIZE
         return spaces.Box(low=-1.0, high=1.0, shape=(size,), dtype=np.float32)
 
     @staticmethod

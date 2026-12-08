@@ -98,6 +98,7 @@ def main() -> None:
         parser.error(f"Run already exists: {run_directory}")
 
     init_actor = None
+    history = 1                     # 학생 관측 이력 길이: 증류된 정책(--init-policy)의 값을 따른다
     if args.init_policy is not None:
         source = SAC.load(str(args.init_policy), device="cpu")
         if getattr(source, "observation_mode", "student") != "student":
@@ -105,6 +106,7 @@ def main() -> None:
         if getattr(source, "environment_version", ENVIRONMENT_VERSION) != ENVIRONMENT_VERSION:
             parser.error(f"--init-policy was trained on {source.environment_version}")
         init_actor = source.policy.actor.state_dict()
+        history = int(getattr(source, "student_history", 1))
         del source
 
     (run_directory / "checkpoints").mkdir(parents=True)
@@ -120,17 +122,20 @@ def main() -> None:
         "bc_weight": (role_config.get("bc_weight", 0.0) if args.bc_weight is None else args.bc_weight)
                      if args.role == "student" else None,
         "ent_coef": str(role_config.get("ent_coef", training["ent_coef"])),
+        "student_history": history,
         "environment_version": ENVIRONMENT_VERSION,
     }, sort_keys=False), encoding="utf-8")
 
-    env_kwargs = {"reward_type": reward_type, "observation_mode": observation_mode, "randomize": randomize}
+    env_kwargs = {"reward_type": reward_type, "observation_mode": observation_mode, "randomize": randomize,
+                  "student_history": history}
     env = make_vec_env(
         PickPlaceEnv, n_envs=n_envs, seed=seed, env_kwargs=env_kwargs,
         vec_env_cls=SubprocVecEnv if n_envs > 1 else DummyVecEnv,
         monitor_dir=str(run_directory / "monitor"),
         monitor_kwargs={"info_keywords": ("is_success", "termination_reason", "stage", "start_stage")},
     )
-    validation_env = PickPlaceEnv(reward_type=reward_type, observation_mode=observation_mode)
+    validation_env = PickPlaceEnv(reward_type=reward_type, observation_mode=observation_mode,
+                                  student_history=history)
     validation_seeds = list(range(int(training["validation_seed"]),
                                   int(training["validation_seed"]) + int(training["validation_episodes"])))
 
@@ -263,6 +268,7 @@ def main() -> None:
     )
     model.environment_version = ENVIRONMENT_VERSION
     model.observation_mode = observation_mode
+    model.student_history = history
     if init_actor is not None:
         model.policy.actor.load_state_dict(init_actor)
         model.set_anchor()

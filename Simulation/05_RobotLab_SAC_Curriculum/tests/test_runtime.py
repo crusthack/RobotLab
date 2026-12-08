@@ -17,6 +17,7 @@ from pick_place.runtime import PolicyRuntime
 def _student_policy(env):
     model = SAC("MlpPolicy", env, seed=0, device="cpu")
     model.observation_mode = "student"
+    model.student_history = env.student_history
     model.environment_version = ENVIRONMENT_VERSION
     return model
 
@@ -35,8 +36,8 @@ class _RecordingDetector:
         return getattr(self.detector, name)
 
 
-def run_in_lockstep(seed: int, steps: int = 120):
-    env = PickPlaceEnv(observation_mode="student")
+def run_in_lockstep(seed: int, steps: int = 120, history: int = 1):
+    env = PickPlaceEnv(observation_mode="student", student_history=history)
     policy = _student_policy(env)
     runtime = PolicyRuntime(None, policy=policy)
     env_obs, _ = env.reset(seed=seed)
@@ -57,9 +58,9 @@ def run_in_lockstep(seed: int, steps: int = 120):
     return runtime
 
 
-@pytest.mark.parametrize("seed", [0, 3])
-def test_runtime_matches_the_simulation_step_for_step(seed):
-    run_in_lockstep(seed)
+@pytest.mark.parametrize("seed, history", [(0, 1), (3, 1), (0, 4)])
+def test_runtime_matches_the_simulation_step_for_step(seed, history):
+    run_in_lockstep(seed, history=history)
 
 
 def test_runtime_refuses_teacher_policy_and_closed_gripper():

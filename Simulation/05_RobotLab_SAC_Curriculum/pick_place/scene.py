@@ -41,6 +41,9 @@ class ContactSummary:
     cube_robot: bool = False      # any robot geom (jaws included) touches the cube
     cube_floor: bool = False
     robot_floor: bool = False     # robot geom touches the work surface
+    cube_floor_force: float = 0.0   # 큐브-작업면 법선력 합 (N). 큐브 무게만이면 약 0.11 N
+    robot_floor_force: float = 0.0  # 로봇-작업면 법선력 합 (N)
+    robot_floor_depth: float = 0.0  # 로봇 geom이 작업면에 들어간 최대 깊이 (m)
 
     @property
     def cube_pinched(self) -> bool:
@@ -169,12 +172,15 @@ class Scene:
     def contacts(self) -> ContactSummary:
         summary = ContactSummary()
         cube = self.cube_geom
-        for contact in self.data.contact[: self.data.ncon]:
+        force = np.zeros(6)
+        for index, contact in enumerate(self.data.contact[: self.data.ncon]):
             g1, g2 = int(contact.geom1), int(contact.geom2)
             if cube in (g1, g2):
                 other = g2 if g1 == cube else g1
                 if other == self.floor_geom:
                     summary.cube_floor = True
+                    mujoco.mj_contactForce(self.model, self.data, index, force)
+                    summary.cube_floor_force += abs(float(force[0]))
                 elif other in self.robot_geoms:
                     summary.cube_robot = True
                     if other in self.fixed_jaw_geoms:
@@ -185,6 +191,9 @@ class Scene:
                 other = g2 if g1 == self.floor_geom else g1
                 if other in self.robot_geoms:
                     summary.robot_floor = True
+                    mujoco.mj_contactForce(self.model, self.data, index, force)
+                    summary.robot_floor_force += abs(float(force[0]))
+                    summary.robot_floor_depth = max(summary.robot_floor_depth, -float(contact.dist))
         return summary
 
     def cube_has_invalid_contact(self) -> bool:

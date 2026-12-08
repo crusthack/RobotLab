@@ -4,7 +4,7 @@ ros_node.py가 20 Hz로 이 클래스를 부른다. 시뮬레이션 환경(env.p
 
     ArmController  행동 -> grasp point 목표 -> IK -> 관절 목표 (MuJoCo 모델은 기구학 계산기로만 사용)
     CubeTracker    카메라 검출 + 파지 추정 + grasp point -> 정책이 보는 큐브 추정
-    ObservationBuilder.build_student  학생 관측 29차원
+    ObservationBuilder.build_student  학생 관측 29차원 (정책의 student_history만큼 최근 관측을 이어 붙임)
 
 한 제어 주기(step)의 순서는 env.step과 같다.
     1. 측정한 관절각을 MuJoCo data.qpos에 넣고 기구학 갱신 (env.step의 '물리 계산 직후' 상태에 해당)
@@ -30,7 +30,7 @@ import numpy as np
 from . import ENVIRONMENT_VERSION
 from .controller import ArmController, ControlConfig
 from .env import load_config
-from .observation import ACTION_SIZE, ObservationBuilder
+from .observation import ACTION_SIZE, ObservationBuilder, StudentHistory
 from .perception import CubeDetection, CubeEstimate, CubeTracker, PerceptionConfig
 from .scene import GRIPPER, Scene, project_directory
 
@@ -103,6 +103,8 @@ class PolicyRuntime:
         if version != ENVIRONMENT_VERSION:
             raise ValueError(f"policy was trained on {version}, runtime is {ENVIRONMENT_VERSION}")
         self.policy = policy
+        self.history = StudentHistory(int(getattr(policy, "student_history", 1)))
+        self._history_fresh = True
 
         self._previous_action = np.zeros(ACTION_SIZE)
         self._targets = np.zeros(6)
@@ -145,6 +147,7 @@ class PolicyRuntime:
         self.controller.reset(q)
         self.cube_estimate = self.tracker.reset(detection)
         self._previous_action[:] = 0.0
+        self._history_fresh = True          # 첫 step의 관측으로 이력을 채운다 (env.reset과 같음)
         self._targets = q.copy()
         self._start_time = float(now)
         self._success = _SuccessMonitor(self._success.hold_time_s)
@@ -152,6 +155,7 @@ class PolicyRuntime:
 
     # ------------------------------------------------------------- loop
     def observation(self, q: np.ndarray) -> np.ndarray:
+        """현재 학생 관측 1개 (이력 없음)."""
         c = self.controller
         e = self.cube_estimate
         return self.observations.build_student(
@@ -173,7 +177,9 @@ class PolicyRuntime:
         c.measured_gripper_load = float(gripper_load)
         c.update_grasp_estimate()
         self.cube_estimate = self.tracker.update(now, detection, c.grasp_estimate(), c.grasp_point())
-        observation = self.observation(q)
+        single = self.observation(q)
+        observation = self.history.reset(single) if self._history_fresh else self.history.push(single)
+        self._history_fresh = False
 
         if self._status == "running":
             if self._success.update(now, self._perceived_placed(q)):
