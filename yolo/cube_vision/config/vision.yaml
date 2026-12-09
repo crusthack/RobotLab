@@ -1,20 +1,14 @@
-# 텀프로젝트 탑 카메라 큐브 인식 설정.
-# 클래스 ID는 아래 목록의 순서(0, 1, 2, ...)이다. 클래스·점 기준·영상 크기를 바꾸면 새 데이터셋과 모델을 쓴다.
-#
-# point_mode
-#   corners    : 큐브 윗면 꼭짓점 4개. 클릭 순서는 상관없고 도구가 정해진 순서로 정렬한다
-#                (이미지에서 왼쪽 위에 가장 가까운 꼭짓점이 1번, 화면 기준 시계 방향).
-#   manual     : 점 1개를 직접 클릭 (예: 그리퍼 끝 마커)
-#   box_center : Box 중심을 점으로 사용 (클릭 없음)
-# Keypoint 개수는 클래스 중 가장 많이 쓰는 개수(corners가 있으면 4)로 모든 클래스가 같고,
-# 점을 덜 쓰는 클래스의 나머지 점은 '위치 미상(0 0 0)'으로 저장된다.
+# 클래스 ID는 아래 목록의 순서(0, 1, 2, ...)이다.
 classes:
-  - name: cube
-    point_mode: corners
-    description: "큐브 윗면의 꼭짓점 4개 (옆면·바닥 꼭짓점이 아님)"
+  - name: cube1
+    point_mode: box_center
+    description: "초록색 큐브의 전체 Box 중심"
+  - name: cube2
+    point_mode: box_center
+    description: " 색 큐브의 전체 Box 중심"
   - name: tip
     point_mode: manual
-    description: "그리퍼 고정 jaw 끝. 팀이 정한 같은 물리적 점을 매번 클릭한다."
+    description: "팀이 정한 도구 끝점 또는 EEF. 촬영 전에 기준을 구체적으로 적는다."
 
 camera:
   source: csi
@@ -26,13 +20,12 @@ camera:
   output_height: 480
   publish_hz: 20.0
 
-# 상대 경로는 이 파일 위치가 아니라 yolo/ (도구가 있는 폴더)를 기준으로 한다.
+# 상대 경로는 이 파일 위치가 아니라 week7/을 기준으로 한다.
 paths:
-  dataset: datasets/cube
+  dataset: datasets/week7
   weights: yolo11n-pose.pt
   runs: runs
-  model: cube_vision/models/cube_pose_best.pt
-  calibration: cube_vision/config/top_camera_calibration.yaml
+  model: week07_vision_control/models/vision_pose_best.pt
 
 training:
   epochs: 100
@@ -51,22 +44,3 @@ inference:
   iou: 0.45
   device: "0"
   max_detections: 20
-
-# 픽셀 -> 로봇 base_link 변환 (cube_calibrate.py, board_geometry.py)
-cube:
-  size_m: 0.025                 # 큐브 한 변
-  size_tolerance: 0.30          # 변환한 윗면 변 길이가 size_m의 ±30% 밖이면 잘못된 검출로 버림
-  min_corners: 3                # 신뢰도를 넘은 꼭짓점이 이보다 적으면 위치·yaw를 내지 않음
-
-calibration:
-  # 큐브 중심을 놓을 base_link xy (m). 작업판에 실제로 표시한 위치로 바꾼다.
-  # 최소 4개, 작업 영역(시작 범위 + 목표)을 고르게 덮는 6개 이상을 권장한다.
-  points_m:
-    - [0.270, -0.060]
-    - [0.330, -0.060]
-    - [0.330, 0.060]
-    - [0.270, 0.060]
-    - [0.300, 0.000]
-    - [0.390, 0.000]
-    - [0.415, -0.025]
-    - [0.415, 0.025]

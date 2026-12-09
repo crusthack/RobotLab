@@ -1,17 +1,5 @@
 #!/usr/bin/env python3
-"""Collect and label top-camera images for the cube YOLO Pose model (week7 도구를 프로젝트용으로 확장).
-
-    python3 yolo_dataset_tool.py                  # 촬영·라벨링 (Q/ESC로 끝내면 train/val 자동 분할)
-    python3 yolo_dataset_tool.py --prepare-only   # 저장된 데이터만 다시 분할
-
-라벨링 순서 (vision.yaml의 classes 순서): 클래스마다 Box를 그리고,
-  corners 클래스(cube)는 윗면 꼭짓점 4개를 아무 순서로 클릭 -> 도구가 정해진 순서로 정렬해 저장
-  manual 클래스(tip)는 점 1개 클릭
-보이지 않는 꼭짓점은 N(위치 미상). 꼭짓점을 3개만 알아도 나머지 순서는 정해지고, 2개 이하면 모두 미상.
-
-train/val은 촬영 세션(이 도구를 한 번 실행한 단위) 단위로 나눈다. 같은 세션의 비슷한 프레임이
-양쪽에 섞이면 val 점수가 실제보다 좋게 나오기 때문이다. 세션이 하나뿐이면 프레임 단위로 나누고 경고한다.
-"""
+"""Collect one object per configured class using the Week13 annotation workflow."""
 
 from __future__ import annotations
 
@@ -30,22 +18,20 @@ import numpy as np
 import yaml
 
 ROOT = Path(__file__).resolve().parent
-sys.path.insert(0, str(ROOT / "cube_vision"))
-from cube_vision.cube_geometry import order_labeled_corners
-from cube_vision.vision_common import (
+sys.path.insert(0, str(ROOT / "week07_vision_control"))
+from week07_vision_control.vision_common import (
     check_contract, class_color, load_config, open_source, sample_frame, write_contract,
 )
 
-DEFAULT_CONFIG = ROOT / "cube_vision/config/vision.yaml"
-SESSION_SEPARATOR = "__"
-UNKNOWN = (0.0, 0.0, 0)
+DEFAULT_CONFIG = ROOT / "week07_vision_control/config/vision.yaml"
 
 
 @dataclass(frozen=True)
 class PoseAnnotation:
     class_id: int
-    roi: tuple                  # x, y, w, h (pixels of the frozen frame)
-    keypoints: tuple            # keypoint_count x (x, y, visibility)
+    roi: tuple
+    keypoint: tuple
+    visibility: int = 2
 
 
 def roi_center(roi):
@@ -60,45 +46,32 @@ def clipped_roi(start, end, shape):
     return x1, y1, x2 - x1, y2 - y1
 
 
-def expand_roi_to_include_points(roi, points, width, height):
-    x1, y1, w, h = roi
-    x2, y2 = x1 + w, y1 + h
-    for px, py, visibility in points:
-        if visibility:
-            x1, y1 = max(0, min(x1, int(px) - 4)), max(0, min(y1, int(py) - 4))
-            x2, y2 = min(width, max(x2, int(px) + 4)), min(height, max(y2, int(py) + 4))
+def expand_roi_to_include_point(roi, point, width, height):
+    x, y, w, h = roi
+    x1, y1 = max(0, min(x, int(point[0]) - 4)), max(0, min(y, int(point[1]) - 4))
+    x2, y2 = min(width, max(x + w, int(point[0]) + 4)), min(height, max(y + h, int(point[1]) + 4))
     return x1, y1, x2 - x1, y2 - y1
 
 
 def validate_label_text(text, config):
-    count = config.keypoint_count
     seen = []
     for line in text.splitlines():
         if not line.strip():
             continue
         values = line.split()
-        if len(values) != 5 + 3 * count:
-            raise ValueError(f"YOLO Pose 라벨은 {5 + 3 * count}개 값(Keypoint {count}개)이어야 합니다. "
-                             "다른 설정의 라벨과 섞지 마세요.")
-        class_id = int(values[0])
-        numbers = np.asarray([float(v) for v in values[1:]])
-        if class_id not in config.names:
-            raise ValueError("클래스 ID가 올바르지 않습니다.")
-        if not np.isfinite(numbers).all():
-            raise ValueError("라벨 값은 유한해야 합니다.")
-        cx, cy, w, h = numbers[:4]
-        points = numbers[4:].reshape(count, 3)
-        if np.any(numbers[:4] < 0) or np.any(numbers[:4] > 1) or np.any(points[:, :2] < 0) or np.any(points[:, :2] > 1):
-            raise ValueError("라벨 좌표는 [0, 1] 범위여야 합니다.")
+        if len(values) != 8:
+            raise ValueError("YOLO Pose 라벨은 8개 값이어야 합니다. Detection 라벨과 섞지 마세요.")
+        class_id, visibility = int(values[0]), int(values[7])
+        numbers = np.asarray([float(v) for v in values[1:7]])
+        if class_id not in config.names or visibility not in (0, 1, 2):
+            raise ValueError("클래스 ID 또는 visibility가 올바르지 않습니다.")
+        if not np.isfinite(numbers).all() or np.any(numbers < 0) or np.any(numbers > 1):
+            raise ValueError("라벨 좌표는 [0, 1] 범위의 유한한 값이어야 합니다.")
+        cx, cy, w, h, px, py = numbers
         if w <= 0 or h <= 0 or cx - w/2 < -1e-7 or cx + w/2 > 1+1e-7 or cy - h/2 < -1e-7 or cy + h/2 > 1+1e-7:
             raise ValueError("Box 범위가 올바르지 않습니다.")
-        for px, py, visibility in points:
-            if visibility not in (0, 1, 2):
-                raise ValueError("visibility는 0, 1, 2 중 하나여야 합니다.")
-            if visibility == 0 and (px != 0 or py != 0):
-                raise ValueError("위치 미상 Keypoint는 0 0 0으로 저장합니다.")
-        if np.any(points[config.point_count(class_id):, 2] != 0):
-            raise ValueError(f"{config.names[class_id]}는 Keypoint {config.point_count(class_id)}개만 씁니다.")
+        if visibility == 0 and (px != 0 or py != 0):
+            raise ValueError("위치 미상 Keypoint는 0 0 0으로 저장합니다.")
         seen.append(class_id)
     if seen != sorted(set(seen)):
         raise ValueError("클래스당 객체 한 개를 ID 순서대로 기록해야 합니다.")
@@ -106,84 +79,69 @@ def validate_label_text(text, config):
 
 def yolo_pose_label(annotation, width, height):
     x, y, w, h = annotation.roi
-    fields = [f"{(x+w/2)/width:.8f}", f"{(y+h/2)/height:.8f}", f"{w/width:.8f}", f"{h/height:.8f}"]
-    for px, py, visibility in annotation.keypoints:
-        fields += [f"{px/width:.8f}", f"{py/height:.8f}", str(int(visibility))]
-    return f"{annotation.class_id} " + " ".join(fields) + "\n"
+    px, py = annotation.keypoint
+    return (
+        f"{annotation.class_id} {(x+w/2)/width:.8f} {(y+h/2)/height:.8f} "
+        f"{w/width:.8f} {h/height:.8f} {px/width:.8f} {py/height:.8f} "
+        f"{annotation.visibility}\n"
+    )
 
 
 class AnnotationSession:
-    """Box/click stages generated from class settings, including absent objects and unknown points."""
+    """Generate box/click stages from class settings, including absent objects."""
 
     def __init__(self, config):
         self.config = config
-        self.stages = []                    # (class index, "box" | "point", point slot)
-        for index in range(len(config.classes)):
-            self.stages.append((index, "box", 0))
-            if config.classes[index]["point_mode"] != "box_center":
-                self.stages += [(index, "point", slot) for slot in range(config.point_count(index))]
+        self.stages = []
+        for index, item in enumerate(config.classes):
+            self.stages.append((index, "box"))
+            if item["point_mode"] == "manual":
+                self.stages.append((index, "point"))
         self.step = 0
         self.boxes = [None] * len(config.classes)
-        # 클릭한 점 (None = 아직 입력 안 함 또는 N으로 위치 미상)
-        self.points = [[None] * config.point_count(i) for i in range(len(config.classes))]
+        self.points = [None] * len(config.classes)
+        self.visibility = [2] * len(config.classes)
 
     @property
     def done(self):
         return self.step >= len(self.stages)
 
-    @property
-    def current(self):
-        return self.stages[self.step]
-
     def reset_current(self):
-        index, kind, slot = self.current
+        index, kind = self.stages[self.step]
         if kind == "box":
             self.boxes[index] = None
-            self.points[index] = [None] * len(self.points[index])
+            self.points[index] = None
+            self.visibility[index] = 2
         else:
-            self.points[index][slot] = None
+            self.points[index] = None
+            self.visibility[index] = 2
 
     def back(self):
         self.step = max(0, self.step - 1)
-        while self.step > 0:
-            index, kind, _ = self.current
-            if kind == "point" and self.boxes[index] is None:   # 없는 객체로 건너뛴 점 단계
-                self.step -= 1
-            else:
-                break
+        index, kind = self.stages[self.step]
+        if kind == "point" and self.boxes[index] is None:
+            self.step = max(0, self.step - 1)
 
     def advance(self, absent=False):
-        index, kind, slot = self.current
+        index, kind = self.stages[self.step]
         if kind == "box":
             if absent:
                 self.boxes[index] = None
-                self.points[index] = [None] * len(self.points[index])
-                self.step += 1
-                while not self.done and self.current[0] == index:
-                    self.step += 1
+                self.points[index] = None
+                self.step += 2 if self.config.classes[index]["point_mode"] == "manual" else 1
                 return True
             if self.boxes[index] is None:
                 return False
+            if self.config.classes[index]["point_mode"] == "box_center":
+                self.points[index] = roi_center(self.boxes[index])
         else:
             if absent:
-                self.points[index][slot] = None
-            elif self.points[index][slot] is None:
+                self.points[index] = (0.0, 0.0)
+                self.visibility[index] = 0
+            elif self.points[index] is None:
                 return False
         self.step += 1
         return True
-
-    def class_keypoints(self, index):
-        """Keypoints of one class, padded to the shared keypoint count."""
-        mode = self.config.classes[index]["point_mode"]
-        count = self.config.keypoint_count
-        if mode == "box_center":
-            points = [(*roi_center(self.boxes[index]), 2)]
-        elif mode == "manual":
-            point = self.points[index][0]
-            points = [(*point, 2) if point is not None else UNKNOWN]
-        else:
-            points = order_labeled_corners(self.points[index])
-        return tuple(points) + (UNKNOWN,) * (count - len(points))
 
     def annotations(self, shape):
         result = []
@@ -191,9 +149,14 @@ class AnnotationSession:
         for index, box in enumerate(self.boxes):
             if box is None:
                 continue
-            keypoints = self.class_keypoints(index)
-            box = expand_roi_to_include_points(box, keypoints, width, height)
-            result.append(PoseAnnotation(index, box, keypoints))
+            point = self.points[index]
+            if self.config.classes[index]["point_mode"] == "box_center":
+                point = roi_center(box)
+            visibility = self.visibility[index] if point is not None else 0
+            point = point if point is not None else (0.0, 0.0)
+            if visibility and self.config.classes[index]["point_mode"] == "manual":
+                box = expand_roi_to_include_point(box, point, width, height)
+            result.append(PoseAnnotation(index, box, point, visibility))
         return result
 
 
@@ -248,7 +211,7 @@ def window_closed(window):
 
 
 class FullscreenView:
-    def __init__(self, window="Cube dataset"):
+    def __init__(self, window="Week 7 Topcam"):
         self.window = window
         width, height = desktop_size()
         cv2.namedWindow(window, cv2.WINDOW_NORMAL | cv2.WINDOW_FREERATIO)
@@ -267,20 +230,6 @@ class FullscreenView:
         cv2.imshow(self.window, canvas)
 
 
-
-
-def stage_prompt(session, config):
-    index, kind, slot = session.current
-    name, mode = config.names[index], config.classes[index]["point_mode"]
-    if kind == "box":
-        what = "drag BOX"
-    elif mode == "corners":
-        what = f"click TOP-FACE CORNER {slot+1}/4 (any order)"
-    else:
-        what = "click POINT"
-    return f"{session.step+1}/{len(session.stages)} {name}: {what} | SPACE: next/save | N: absent/unknown"
-
-
 def annotate_frame(frame, view, config):
     session = AnnotationSession(config)
     drag = {"start": None, "end": None}
@@ -289,7 +238,7 @@ def annotate_frame(frame, view, config):
         point = view.transform.to_source(x, y, clamp=drag["start"] is not None)
         if point is None or session.done:
             return
-        index, kind, slot = session.current
+        index, kind = session.stages[session.step]
         if kind == "box":
             if event == cv2.EVENT_LBUTTONDOWN:
                 session.reset_current()
@@ -302,7 +251,9 @@ def annotate_frame(frame, view, config):
                     session.boxes[index] = box
                 drag["start"] = drag["end"] = None
         elif event == cv2.EVENT_LBUTTONDOWN:
-            session.points[index][slot] = tuple(map(float, point))
+            session.points[index] = tuple(map(float, point))
+            if session.visibility[index] == 0:
+                session.visibility[index] = 2
 
     cv2.setMouseCallback(view.window, mouse)
     try:
@@ -312,21 +263,16 @@ def annotate_frame(frame, view, config):
                 x, y, w, h = a.roi
                 color = class_color(a.class_id)
                 cv2.rectangle(display, (x, y), (x+w, y+h), color, 2)
-                numbered = config.classes[a.class_id]["point_mode"] == "corners"
-                for number, (px, py, visibility) in enumerate(a.keypoints, start=1):
-                    if not visibility:
-                        continue
-                    cv2.drawMarker(display, (int(px), int(py)), color, cv2.MARKER_CROSS, 20, 2)
-                    if numbered:     # 정렬된 번호: 라벨러가 순서 규칙이 적용된 결과를 확인
-                        cv2.putText(display, str(number), (int(px)+8, int(py)-8),
-                                    cv2.FONT_HERSHEY_SIMPLEX, 1.0, color, 2)
-            for index, clicks in enumerate(session.points):     # 정렬 전 클릭 (3개 미만일 때도 보이게)
-                for point in clicks:
-                    if point is not None:
-                        cv2.circle(display, (int(point[0]), int(point[1])), 6, class_color(index), 2)
+                if a.visibility:
+                    cv2.drawMarker(display, tuple(map(int, a.keypoint)), color, cv2.MARKER_CROSS, 20, 2)
             if drag["start"] is not None:
                 cv2.rectangle(display, drag["start"], drag["end"], (0, 255, 255), 2)
-            view.show(display, stage_prompt(session, config), "BACKSPACE: previous | R: redo | ESC: cancel")
+            index, kind = session.stages[session.step]
+            name = config.names[index]
+            view.show(
+                display, f"{session.step+1}/{len(session.stages)} {name}: {'drag BOX' if kind == 'box' else 'click POINT'} | SPACE: next/save | N: absent",
+                "BACKSPACE: previous | R: redo | ESC: cancel",
+            )
             key = cv2.waitKey(20) & 0xff
             if window_closed(view.window) or key in (27, ord("q"), ord("Q")):
                 return None
@@ -365,17 +311,12 @@ def valid_samples(root):
     return images
 
 
-def session_of(image):
-    """Capture session of a sample (file name prefix), 'legacy' for files without one."""
-    return image.stem.split(SESSION_SEPARATOR)[0] if SESSION_SEPARATOR in image.stem else "legacy"
-
-
-def save_sample(frame, text, root, config, session):
+def save_sample(frame, text, root, config):
     validate_label_text(text, config)
     ensure_dataset(root, config)
     for folder in ("raw/images", "raw/labels"):
         (root / folder).mkdir(parents=True, exist_ok=True)
-    stem = f"{session}{SESSION_SEPARATOR}" + time.strftime("%H%M%S") + f"_{time.time_ns()%1_000_000_000:09d}"
+    stem = time.strftime("frame_%Y%m%d_%H%M%S") + f"_{time.time_ns()%1_000_000_000:09d}"
     image, label = root / "raw/images" / (stem+".jpg"), root / "raw/labels" / (stem+".txt")
     if not cv2.imwrite(str(image), sample_frame(frame, config)):
         raise RuntimeError(f"이미지 저장 실패: {image}")
@@ -397,28 +338,6 @@ def delete_latest_sample(root):
     return latest
 
 
-def split_samples(samples, ratio, seed):
-    """Validation file names: whole sessions until ~ratio of the samples, frame split if one session."""
-    rng = random.Random(seed)
-    if len(samples) < 2:
-        return set(), "single"
-    sessions = sorted({session_of(p) for p in samples})
-    if len(sessions) < 2:
-        shuffled = samples.copy()
-        rng.shuffle(shuffled)
-        count = max(1, min(len(samples)-1, round(len(samples)*ratio)))
-        return {p.name for p in shuffled[:count]}, "frame"
-    rng.shuffle(sessions)
-    by_session = {s: [p.name for p in samples if session_of(p) == s] for s in sessions}
-    target = ratio * len(samples)
-    val = set()
-    for session in sessions[:-1]:                  # 마지막 세션 하나는 반드시 train에 남김
-        if val and len(val) + len(by_session[session]) / 2 > target:
-            break
-        val |= set(by_session[session])
-    return val, "session"
-
-
 def prepare_dataset(root, config):
     ensure_dataset(root, config)
     samples = valid_samples(root)
@@ -426,10 +345,11 @@ def prepare_dataset(root, config):
         raise ValueError("학습용 이미지가 없습니다. 먼저 데이터를 수집하세요.")
     for image in samples:
         validate_label_text((root / "raw/labels" / (image.stem+".txt")).read_text(encoding="utf-8"), config)
-    val, mode = split_samples(samples, config.data["training"]["validation_ratio"], config.data["training"]["seed"])
-    if mode == "frame":
-        print("Warning: 촬영 세션이 하나뿐이라 프레임 단위로 나눕니다. 비슷한 프레임이 train/val에 섞여 "
-              "val 점수가 실제보다 좋게 나올 수 있으니, 다른 날·조명으로 세션을 더 촬영하세요.")
+    shuffled = samples.copy()
+    random.Random(config.data["training"]["seed"]).shuffle(shuffled)
+    ratio = config.data["training"]["validation_ratio"]
+    count = max(1, min(len(samples)-1, round(len(samples)*ratio))) if len(samples)>1 else 0
+    val = {p.name for p in shuffled[:count]}
     for kind in ("images", "labels"):
         for split in ("train", "val"):
             directory = root / kind / split
@@ -445,17 +365,14 @@ def prepare_dataset(root, config):
     # Ultralytics may cache sibling labels/train.cache and labels/val.cache.
     for split in ("train", "val"):
         (root / "labels" / (split+".cache")).unlink(missing_ok=True)
-    # 좌우 반전은 학습에서 끄지만(fliplr=0), Ultralytics가 Keypoint 수와 같은 길이를 요구한다.
     data = {"path": root.resolve().as_posix(), "train": "images/train", "val": "images/val",
-            "kpt_shape": config.kpt_shape, "flip_idx": list(range(config.keypoint_count)),
-            "names": config.names}
+            "kpt_shape": [1, 3], "flip_idx": [0], "names": config.names}
     (root / "dataset.yaml").write_text(yaml.safe_dump(data, sort_keys=False), encoding="utf-8")
-    return len(samples)-len(val), len(val)
+    return len(samples)-count, count
 
 
 def collect(args, root, config):
     ensure_dataset(root, config)
-    session = time.strftime("s%Y%m%d_%H%M%S")
     capture = open_source(config, args.source, args.sensor_id)
     try:
         view = FullscreenView()
@@ -466,8 +383,7 @@ def collect(args, root, config):
                 if source.lower() != "csi" and not source.isdigit():
                     break
                 raise RuntimeError("카메라 프레임을 읽을 수 없습니다.")
-            view.show(frame, "SPACE: freeze/label | U: delete latest | Q/ESC: finish",
-                      f"session={session} saved={len(valid_samples(root))}")
+            view.show(frame, "SPACE: freeze/label | U: delete latest | Q/ESC: finish", f"saved={len(valid_samples(root))}")
             key = cv2.waitKey(20) & 0xff
             if window_closed(view.window) or key in (27, ord("q"), ord("Q")):
                 break
@@ -479,14 +395,14 @@ def collect(args, root, config):
                 if annotations is not None:
                     h, w = frozen.shape[:2]
                     text = "".join(yolo_pose_label(a, w, h) for a in annotations)
-                    print(f"Saved: {save_sample(frozen, text, root, config, session).name}")
+                    print(f"Saved: {save_sample(frozen, text, root, config).name}")
     finally:
         capture.release()
         cv2.destroyAllWindows()
 
 
 def parse_arguments():
-    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--config", type=Path, default=DEFAULT_CONFIG)
     parser.add_argument("--dataset-dir", type=Path)
     parser.add_argument("--source")

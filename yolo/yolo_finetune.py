@@ -1,9 +1,5 @@
 #!/usr/bin/env python3
-"""Fine-tune the cube YOLO Pose model (top-face corners + tip) on the Jetson GPU.
-
-    python3 yolo_finetune.py --epochs 1 --name environment_check   # 환경 확인
-    python3 yolo_finetune.py --name cube_pose                       # 본 학습
-"""
+"""Fine-tune a configurable one-keypoint YOLO Pose model on the Jetson GPU."""
 
 from __future__ import annotations
 import argparse
@@ -13,11 +9,11 @@ import shutil
 import sys
 
 ROOT = Path(__file__).resolve().parent
-sys.path.insert(0, str(ROOT / "cube_vision"))
-from cube_vision.vision_common import (
+sys.path.insert(0, str(ROOT / "week07_vision_control"))
+from week07_vision_control.vision_common import (
     check_contract, load_config, model_contract_path, validate_model, write_contract,
 )
-DEFAULT_CONFIG = ROOT / "cube_vision/config/vision.yaml"
+DEFAULT_CONFIG = ROOT / "week07_vision_control/config/vision.yaml"
 
 
 def parse_arguments():
@@ -25,7 +21,7 @@ def parse_arguments():
     p.add_argument("--config", type=Path, default=DEFAULT_CONFIG)
     p.add_argument("--data", type=Path, help="Prepared dataset.yaml")
     p.add_argument("--weights", type=Path, help="Local pose seed weights")
-    p.add_argument("--name", default="cube_pose", help="Unique training run name")
+    p.add_argument("--name", default="week7_pose", help="Unique training run name")
     for name in ("epochs", "batch", "workers", "patience", "imgsz"):
         p.add_argument("--"+name, type=int)
     p.add_argument("--device")
@@ -48,10 +44,7 @@ def training_options(args, config):
         raise ValueError("workers는 0 이상이어야 합니다.")
     options.update(
         project=str(config.path_for("runs")), name=args.name, exist_ok=False,
-        # 꼭짓점 번호는 '이미지에서 왼쪽 위에 가장 가까운 점부터 시계 방향' 규칙으로 정해진다
-        # (cube_geometry.order_corners). 좌우 반전·회전 augmentation은 이미지를 바꾼 뒤에도 라벨 번호를
-        # 그대로 두므로 이 규칙과 어긋난 라벨을 만든다. 둘 다 끄고, 각도 다양성은 실제 촬영으로 채운다.
-        deterministic=True, fliplr=0.0, degrees=0.0, translate=0.05,
+        deterministic=True, fliplr=0.0, degrees=3.0, translate=0.05,
         scale=0.15, mosaic=0.25, close_mosaic=10,
     )
     return options
@@ -65,7 +58,7 @@ def fine_tune(args, config):
     check_contract(data.parent / "vision.json", config)
     import yaml
     dataset = yaml.safe_load(data.read_text(encoding="utf-8"))
-    if dataset.get("names") != config.names or dataset.get("kpt_shape") != config.kpt_shape:
+    if dataset.get("names") != config.names or dataset.get("kpt_shape") != [1, 3]:
         raise ValueError("dataset.yaml의 클래스/Keypoint 설정이 vision.yaml과 다릅니다.")
     # Regenerate paths after copying a dataset to another machine.
     if Path(dataset["path"]).resolve() != data.parent:
@@ -107,7 +100,7 @@ def main():
     args = parse_arguments()
     config = load_config(args.config, ROOT)
     if args.export_only:
-        from cube_vision.vision_common import load_model
+        from week07_vision_control.vision_common import load_model
         model_path = args.export_only.expanduser().resolve()
         if not args.export:
             raise ValueError("--export-only에는 --export onnx 또는 engine이 필요합니다.")
@@ -116,7 +109,7 @@ def main():
         model_path = fine_tune(args, config)
         model = None
     if args.export:
-        from cube_vision.vision_common import load_model
+        from week07_vision_control.vision_common import load_model
         model = model or load_model(model_path, config)
         device = args.device or config.data["training"]["device"]
         exported = Path(model.export(format=args.export, imgsz=args.imgsz or config.data["training"]["imgsz"],
