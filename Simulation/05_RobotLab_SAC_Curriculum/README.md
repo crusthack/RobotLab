@@ -173,7 +173,7 @@ MUJOCO_GL=egl python -m pick_place.record_video --policy outputs/asym_s13/policy
 | 방향 | 토픽 | 형식 |
 |---|---|---|
 | 입력 | `/joint_states` | `sensor_msgs/JointState`: 관절각(rad), `effort` = 서보 부하 (그리퍼 파지 추정에 사용) |
-| 입력 | `/vision/cube/pose` | `geometry_msgs/PoseStamped` (`yolo/cube_vision` 출력): base_link xy, z축 yaw, `header.stamp` = 촬영 시각 |
+| 입력 | `/vision/cube/pose` | `geometry_msgs/PoseStamped` (`yolo/cube_vision` 출력, week7 YOLO + 보정): base_link xy, z축 yaw, `header.stamp` = 촬영 시각 |
 | 입력 | `/policy_runner/enable` | `std_msgs/Bool`: true = 회차 시작, false = 정지 |
 | 출력 | `/joint_targets` | `sensor_msgs/JointState`(name + position). `-p target_message:=float64_array`이면 `Float64MultiArray` |
 | 출력 | `/policy_runner/status`, `/policy_runner/action` | 상태 문자열, 정책 행동 5개 |

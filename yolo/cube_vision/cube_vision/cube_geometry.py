@@ -1,21 +1,21 @@
-"""Cube top-face geometry: corner ordering, pixel -> base_link homography, cube pose (no ROS imports).
+"""week7 YOLO 검출 -> 로봇 base_link 기준 큐브 xy, yaw (ROS import 없음).
 
-꼭짓점 순서
-    큐브는 90도마다 같아 보이므로 '몇 번 꼭짓점'이 원래 정해져 있지 않다. 라벨이 제각각이면 모델이
-    점들을 중심 쪽으로 뭉개 예측하므로, 라벨링 도구가 클릭 순서와 상관없이 같은 규칙으로 정렬한다.
-        1번 = 이미지에서 왼쪽 위에 가장 가까운 꼭짓점 (x + y 최소), 이후 화면 기준 시계 방향.
-    큐브가 이미지에서 약 45도 돌아가 있으면 1번 후보가 둘이 되는 불연속이 남는다 (대칭 물체의 한계).
-    그래서 학습 시 회전·좌우 반전 augmentation을 끈다 (yolo_finetune.py).
+week07_vision_control 모델은 큐브를 Box 하나와 Box 중심점으로만 찾는다. 이 모듈은 그 결과에
+프로젝트에 필요한 두 가지를 더한다.
 
-픽셀 -> base_link
-    탑 카메라로는 높이를 알 수 없고, 큐브 윗면은 작업면보다 한 변(25 mm)만큼 높다. 작업면 표시로 구한
-    homography를 쓰면 이미지 가장자리로 갈수록 큐브가 바깥으로 밀려 보이므로, 보정 자체를 '큐브 윗면
-    높이의 평면'에서 한다: 큐브 중심을 알려진 xy에 놓고 윗면 꼭짓점을 찍어 대응점을 만든다
-    (cube_calibrate.py). 그러면 같은 높이에 있는 윗면 꼭짓점은 이 homography로 바로 변환된다.
-    큐브를 잡아 들어 올린 동안의 검출은 높이가 달라 틀리지만, 그동안은 시뮬레이션과 같이
-    CubeTracker가 검출 대신 grasp point를 따라가므로 쓰이지 않는다.
+xy  : YOLO Box 중심 픽셀 -> homography -> base_link xy (m).
+      탑 카메라로는 높이를 알 수 없고, 비스듬히 보면 큐브 옆면까지 Box에 들어가 Box 중심이 큐브 중심에서
+      조금 밀린다. 그래서 보정(cube_calibrate.py)도 같은 검출기로 한다: 큐브 중심을 알려진 xy에 놓고
+      YOLO Box 중심을 여러 프레임 평균해 대응점을 만든다. 실행 때와 같은 방식으로 잰 점이라 이 밀림이
+      보정에 함께 들어간다.
+yaw : YOLO Box 안에서 HSV 색상으로 큐브 영역을 분할하고, 그 윤곽을 homography로 base_link 평면에
+      옮긴 뒤 최소 외접 사각형(minAreaRect)의 변 방향으로 구한다. 큐브는 90도마다 같아 보이므로
+      [-pi/4, pi/4)로 접는다 (시뮬레이션 controller.wrap_quarter와 같음). 옆면이 보이는 만큼
+      사각형이 늘어나 yaw에 오차가 생기므로 실측으로 확인한다 (cube_calibrate.py --check).
 
 출력은 시뮬레이션 perception의 CubeDetection과 같은 의미: base_link xy (m), yaw (rad, [-pi/4, pi/4)).
+큐브를 잡아 들어 올린 동안의 검출은 높이가 달라 틀리지만, 그동안은 시뮬레이션과 같이
+CubeTracker가 검출 대신 grasp point를 따라가므로 쓰이지 않는다.
 """
 
 from __future__ import annotations
@@ -26,10 +26,10 @@ import math
 from pathlib import Path
 from typing import Optional
 
+import cv2
 import numpy as np
 import yaml
 
-CORNER_COUNT = 4
 QUARTER_TURN = 0.5 * math.pi
 
 
@@ -38,61 +38,51 @@ def wrap_quarter(angle: float) -> float:
     return float((angle + 0.25 * math.pi) % QUARTER_TURN - 0.25 * math.pi)
 
 
-# ------------------------------------------------------------------ corner ordering
-def complete_parallelogram(points: np.ndarray) -> tuple[np.ndarray, int]:
-    """Three known corners -> the missing fourth (a + c - b, b = corner between the other two).
-
-    Returns (4th corner, index of b among the inputs).
-    """
-    points = np.asarray(points, dtype=np.float64)
-    # distances[k] = k를 뺀 나머지 두 점 사이 거리. 그 두 점이 대각선이면 k가 사이 꼭짓점이다.
-    distances = [np.linalg.norm(points[i] - points[j]) for i, j in ((1, 2), (0, 2), (0, 1))]
-    middle = int(np.argmax(distances))
-    others = [i for i in range(3) if i != middle]
-    return points[others[0]] + points[others[1]] - points[middle], middle
-
-
-def order_corners(points: np.ndarray) -> np.ndarray:
-    """Four image points -> canonical order (1 = nearest the top-left, then clockwise on screen)."""
-    points = np.asarray(points, dtype=np.float64).reshape(CORNER_COUNT, 2)
-    center = points.mean(axis=0)
-    # 이미지 좌표는 y가 아래로 증가하므로 atan2가 증가하는 방향이 화면에서 시계 방향이다.
-    angles = np.arctan2(points[:, 1] - center[1], points[:, 0] - center[0])
-    clockwise = points[np.argsort(angles)]
-    start = int(np.argmin(clockwise[:, 0] + clockwise[:, 1]))
-    return np.roll(clockwise, -start, axis=0)
+# ------------------------------------------------------------------ settings
+@dataclass(frozen=True)
+class CubePoseSettings:
+    """cube_pose.yaml: 어느 클래스를 큐브로 쓰고, yaw를 어떻게 구하는지."""
+    target_class: str
+    size_m: float
+    size_tolerance: float
+    hsv_ranges: tuple            # ((low HSV), (high HSV)), ...  OpenCV HSV (H 0~179)
+    box_margin_px: int
+    min_area_px: float
+    data: dict                   # 원본 (paths, calibration 등 도구용 항목)
 
 
-def order_labeled_corners(points: list[Optional[tuple[float, float]]]) -> list[tuple[float, float, int]]:
-    """Labeling: clicked corners (None = unknown, any click order) -> 4 x (x, y, visibility).
-
-    4개를 모두 찍으면 그대로 정렬한다. 3개면 빠진 꼭짓점을 평행사변형으로 추정해 정렬 순서만 정하고,
-    그 자리는 위치 미상(0, 0, 0)으로 남긴다. 2개 이하는 순서를 정할 수 없으므로 모두 위치 미상이다.
-    """
-    known = [np.asarray(p, dtype=np.float64) for p in points if p is not None]
-    if len(known) < 3:
-        return [(0.0, 0.0, 0)] * CORNER_COUNT
-    if len(known) == 3:
-        guess, _ = complete_parallelogram(np.stack(known))
-        candidates = np.vstack([np.stack(known), guess[None]])
-        guessed = 3
-    else:
-        candidates = np.stack(known[:CORNER_COUNT])
-        guessed = -1
-    ordered = order_corners(candidates)
-    result = []
-    for point in ordered:
-        if guessed >= 0 and np.allclose(point, candidates[guessed]):
-            result.append((0.0, 0.0, 0))
-        else:
-            result.append((float(point[0]), float(point[1]), 2))
-    return result
+def load_pose_settings(path, class_names=None) -> CubePoseSettings:
+    path = Path(path).expanduser().resolve()
+    data = yaml.safe_load(path.read_text(encoding="utf-8"))
+    cube, segmentation = data["cube"], data["segmentation"]
+    ranges = []
+    for low, high in segmentation["hsv_ranges"]:
+        low, high = tuple(int(v) for v in low), tuple(int(v) for v in high)
+        if len(low) != 3 or len(high) != 3 or any(a > b for a, b in zip(low, high)):
+            raise ValueError(f"{path}: hsv_ranges 항목은 [[H, S, V], [H, S, V]] (low <= high)여야 합니다.")
+        ranges.append((low, high))
+    if not ranges:
+        raise ValueError(f"{path}: segmentation.hsv_ranges가 비어 있습니다.")
+    settings = CubePoseSettings(
+        target_class=str(data["target_class"]),
+        size_m=float(cube["size_m"]),
+        size_tolerance=float(cube["size_tolerance"]),
+        hsv_ranges=tuple(ranges),
+        box_margin_px=int(segmentation.get("box_margin_px", 4)),
+        min_area_px=float(segmentation.get("min_area_px", 150)),
+        data=data,
+    )
+    if settings.size_m <= 0 or settings.size_tolerance <= 0:
+        raise ValueError(f"{path}: cube.size_m, cube.size_tolerance는 양수여야 합니다.")
+    if class_names is not None and settings.target_class not in set(class_names):
+        raise ValueError(f"target_class '{settings.target_class}'가 YOLO 클래스 {sorted(class_names)}에 없습니다.")
+    return settings
 
 
 # ------------------------------------------------------------------ calibration
 @dataclass
 class BoardCalibration:
-    """Pixel (output image, e.g. 640x480) -> base_link xy on the cube top-face plane."""
+    """Pixel (output image, e.g. 640x480) -> base_link xy of the cube center."""
     homography: np.ndarray
     image_size: tuple[int, int]
     rms_error_m: float
@@ -106,7 +96,7 @@ class BoardCalibration:
 
     def save(self, path: Path) -> None:
         data = {
-            "description": "top camera pixel -> base_link xy (m) on the cube top-face plane",
+            "description": "top camera pixel (YOLO box center) -> base_link xy (m) of the cube center",
             "created": datetime.now().isoformat(timespec="seconds"),
             "image_size": [int(v) for v in self.image_size],
             "rms_error_m": float(self.rms_error_m),
@@ -134,9 +124,14 @@ class BoardCalibration:
         return calibration
 
 
+def load_calibration(path, image_size=None) -> Optional[BoardCalibration]:
+    """Board calibration, or None if it has not been made yet (pixel topics still work)."""
+    path = Path(path).expanduser()
+    return BoardCalibration.load(path, image_size) if path.is_file() else None
+
+
 def fit_calibration(pixels: np.ndarray, board_xy: np.ndarray, image_size: tuple[int, int]) -> BoardCalibration:
-    """Least-squares homography from >= 4 cube placements (cube top-face centers)."""
-    import cv2
+    """Least-squares homography from >= 4 cube placements."""
     pixels = np.asarray(pixels, dtype=np.float64).reshape(-1, 2)
     board_xy = np.asarray(board_xy, dtype=np.float64).reshape(-1, 2)
     if len(pixels) < 4 or len(pixels) != len(board_xy):
@@ -154,37 +149,77 @@ def calibration_residuals(calibration: BoardCalibration) -> np.ndarray:
     return np.linalg.norm(calibration.to_board(calibration.pixels) - calibration.board_xy, axis=1)
 
 
-# ------------------------------------------------------------------ cube pose
+# ------------------------------------------------------------------ segmentation and pose
+def segment_cube(frame: np.ndarray, bbox, settings: CubePoseSettings) -> Optional[np.ndarray]:
+    """Largest HSV-matching contour inside the (padded) YOLO box, as (N, 2) frame pixels, or None."""
+    height, width = frame.shape[:2]
+    m = settings.box_margin_px
+    x1, y1 = max(0, int(math.floor(bbox[0])) - m), max(0, int(math.floor(bbox[1])) - m)
+    x2, y2 = min(width, int(math.ceil(bbox[2])) + m), min(height, int(math.ceil(bbox[3])) + m)
+    if x2 - x1 < 3 or y2 - y1 < 3:
+        return None
+    hsv = cv2.cvtColor(frame[y1:y2, x1:x2], cv2.COLOR_BGR2HSV)
+    mask = np.zeros(hsv.shape[:2], np.uint8)
+    for low, high in settings.hsv_ranges:
+        mask |= cv2.inRange(hsv, np.asarray(low, np.uint8), np.asarray(high, np.uint8))
+    kernel = np.ones((3, 3), np.uint8)
+    mask = cv2.morphologyEx(cv2.morphologyEx(mask, cv2.MORPH_OPEN, kernel), cv2.MORPH_CLOSE, kernel)
+    contours, _ = cv2.findContours(mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)
+    if not contours:
+        return None
+    contour = max(contours, key=cv2.contourArea)
+    if cv2.contourArea(contour) < settings.min_area_px:
+        return None
+    return contour.reshape(-1, 2).astype(np.float64) + [x1, y1]
+
+
 @dataclass(frozen=True)
 class CubePose:
-    xy: np.ndarray          # base_link (m)
-    yaw: float              # rad, [-pi/4, pi/4)
-    corners_used: int
-    edge_lengths_m: tuple
+    xy: np.ndarray               # base_link (m), YOLO Box 중심에서
+    yaw: float                   # rad, [-pi/4, pi/4), 색상 분할 윤곽에서
+    sides_m: tuple               # 윤곽 최소 외접 사각형 두 변 (m), 옆면이 보이면 한 변이 길어진다
+    center_px: np.ndarray        # YOLO Box 중심 (픽셀)
+    contour_px: np.ndarray       # 분할 윤곽 (픽셀), 화면 표시용
 
 
-def cube_pose_from_corners(corners_xy: np.ndarray, visible: np.ndarray, size_m: float,
-                           size_tolerance: float, min_corners: int = 3) -> Optional[CubePose]:
-    """Ordered top-face corners in base_link (4, 2) + visibility mask -> center xy and yaw.
+def estimate_cube_pose(frame: np.ndarray, detection: dict, calibration: BoardCalibration,
+                       settings: CubePoseSettings) -> tuple[Optional[CubePose], str]:
+    """week7 detection (bbox, point) -> (CubePose, "ok") or (None, 이유)."""
+    center_px = np.asarray(detection["point"], dtype=np.float64)
+    xy = calibration.to_board(center_px)[0]
+    contour = segment_cube(frame, detection["bbox"], settings)
+    if contour is None:
+        return None, "no color mask in box (check segmentation.hsv_ranges)"
+    board = calibration.to_board(contour) * 1000.0           # mm: minAreaRect를 픽셀과 비슷한 크기로 계산
+    rect = cv2.minAreaRect(board.astype(np.float32))
+    corners = cv2.boxPoints(rect).astype(np.float64)
+    edge = corners[1] - corners[0]
+    sides = tuple(sorted(float(np.linalg.norm(corners[(i + 1) % 4] - corners[i])) / 1000.0 for i in (0, 1)))
+    low, high = settings.size_m * (1 - settings.size_tolerance), settings.size_m * (1 + settings.size_tolerance)
+    if sides[0] < low or sides[1] > high:
+        return None, f"mask size {sides[0]*1000:.0f}x{sides[1]*1000:.0f} mm outside {low*1000:.0f}~{high*1000:.0f} mm"
+    yaw = wrap_quarter(math.atan2(edge[1], edge[0]))
+    return CubePose(xy=xy, yaw=yaw, sides_m=sides, center_px=center_px, contour_px=contour), "ok"
 
-    4개: 중심 = 평균, yaw = 네 변 방향의 평균.  3개: 중심 = 빠진 꼭짓점 양옆 두 점의 중점(대각선),
-    yaw = 남은 두 변.  변 길이가 큐브 크기와 크게 다르면 잘못된 검출로 보고 None.
-    yaw는 90도 대칭이므로 각 변 각도의 4배를 평균해 구한다 (변마다 90도씩 다른 것이 상쇄됨).
-    """
-    corners_xy = np.asarray(corners_xy, dtype=np.float64).reshape(CORNER_COUNT, 2)
-    visible = np.asarray(visible, dtype=bool).reshape(CORNER_COUNT)
-    count = int(visible.sum())
-    if count < max(3, int(min_corners)):
-        return None
-    if count == CORNER_COUNT:
-        center = corners_xy.mean(axis=0)
-    else:
-        missing = int(np.flatnonzero(~visible)[0])
-        center = 0.5 * (corners_xy[(missing + 1) % 4] + corners_xy[(missing + 3) % 4])
-    edges = [corners_xy[(i + 1) % 4] - corners_xy[i] for i in range(4) if visible[i] and visible[(i + 1) % 4]]
-    lengths = tuple(float(np.linalg.norm(e)) for e in edges)
-    if not edges or any(abs(length - size_m) > size_tolerance * size_m for length in lengths):
-        return None
-    angles = np.asarray([math.atan2(e[1], e[0]) for e in edges])
-    yaw = 0.25 * math.atan2(float(np.mean(np.sin(4 * angles))), float(np.mean(np.cos(4 * angles))))
-    return CubePose(xy=center, yaw=wrap_quarter(yaw), corners_used=count, edge_lengths_m=lengths)
+
+def format_pose(pose: Optional[CubePose], reason: str = "") -> str:
+    if pose is None:
+        return f"pose=none ({reason})" if reason else "pose=none"
+    return (f"base=({pose.xy[0]*1000:.1f},{pose.xy[1]*1000:.1f})mm yaw={math.degrees(pose.yaw):+.1f}deg "
+            f"mask={pose.sides_m[0]*1000:.0f}x{pose.sides_m[1]*1000:.0f}mm")
+
+
+def draw_cube_pose(image: np.ndarray, pose: Optional[CubePose], reason: str = "",
+                   color=(0, 255, 255)) -> np.ndarray:
+    """Draw the segmented outline, the yaw direction and the pose text on an output-size image (in place)."""
+    if pose is not None:
+        cv2.polylines(image, [np.rint(pose.contour_px).astype(np.int32).reshape(-1, 1, 2)], True, color, 1)
+        u, v = pose.center_px
+        # 이미지 위 yaw 방향 표시는 근사: 윤곽 사각형을 픽셀에서 다시 맞춘 방향
+        (cx, cy), _, angle = cv2.minAreaRect(pose.contour_px.astype(np.float32))
+        a = math.radians(angle)
+        cv2.line(image, (int(cx), int(cy)), (int(cx + 30 * math.cos(a)), int(cy + 30 * math.sin(a))), color, 2)
+        cv2.drawMarker(image, (int(u), int(v)), color, cv2.MARKER_TILTED_CROSS, 16, 2)
+    cv2.putText(image, format_pose(pose, reason), (8, image.shape[0] - 12),
+                cv2.FONT_HERSHEY_SIMPLEX, 0.5, color, 1, cv2.LINE_AA)
+    return image

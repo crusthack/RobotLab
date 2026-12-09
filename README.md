@@ -5,7 +5,7 @@
 MuJoCo + SAC(stable-baselines3)
 
 - `simulation/` — MuJoCo 환경과 SAC 학습 (아래 내용)
-- `yolo/` — 실물 탑 카메라 큐브 인식: YOLO Pose로 윗면 꼭짓점 → base_link xy·yaw, ROS 2 패키지 `cube_vision` ([yolo/README.md](yolo/README.md))
+- `yolo/` — 실물 탑 카메라 큐브 인식: 7주차 YOLO 검출기(`week07_vision_control`) + 보정·색상 분할로 base_link xy·yaw, ROS 2 패키지 `cube_vision` ([yolo/README.md](yolo/README.md))
 
 ## 디렉터리
 

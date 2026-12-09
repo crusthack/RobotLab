@@ -10,7 +10,7 @@
 
 입력
     /joint_states      sensor_msgs/JointState  관절각(rad). effort = 서보 부하 (그리퍼 파지 추정에 사용)
-    /vision/cube/pose  geometry_msgs/PoseStamped  yolo/cube_vision 출력. base_link xy(m), z축 yaw,
+    /vision/cube/pose  geometry_msgs/PoseStamped  yolo/cube_vision 출력(week7 YOLO + 보정). base_link xy(m), z축 yaw,
                        header.stamp = 촬영 시각 (지연 계산에 씀)
     /policy_runner/enable  std_msgs/Bool  true = 회차 시작, false = 정지
 출력
