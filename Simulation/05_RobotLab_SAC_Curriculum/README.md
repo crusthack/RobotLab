@@ -166,6 +166,8 @@ MUJOCO_GL=egl python -m pick_place.record_video --policy outputs/asym_s13/policy
 
 ### 6. 실물 실행 (ROS 2 노드, 20 Hz)
 
+**Jetson(Ubuntu 22.04)에서 설치부터 관절 매핑, 실제 구동까지의 순서는 [실물 실습 안내](실물_실습안내.md)를 따른다.** 로봇 PC에서는 1절의 Python 3.11 venv 대신 시스템 Python 3.10에 `--system-site-packages`로 venv를 만들고 `requirements-robot.txt`(CPU torch 2.9.1) 또는 `requirements-robot-torch24.txt`(Jetson의 NVIDIA torch 2.4 재사용)를 설치한다(ROS `rclpy`가 Python 3.10용이다). `Doc/05_RobotLab_SAC_Curriculum/policies/`의 학생 가중치를 변환 없이 그대로 쓴다. 관절 이름·부호·영점과 그리퍼 부하 배율은 구독만 하는 점검 노드 `python -m pick_place.joint_check`로 맞춘다.
+
 학생 정책을 실물 팔과 탑캠으로 돌리는 노드다. 핵심 로직(`pick_place/runtime.py`)은 시뮬레이션과 같은 컨트롤러(IK), 큐브 트래커, 관측 생성 코드를 쓴다. `tests/test_runtime.py`가 시뮬레이션 환경과 매 스텝 관측(1e-5)과 관절 목표(1e-9)가 같은지 확인한다. ROS 연결은 `pick_place/ros_node.py`가 맡는다.
 
 | 방향 | 토픽 | 형식 |

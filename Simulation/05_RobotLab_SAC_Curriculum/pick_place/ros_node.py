@@ -44,6 +44,29 @@ def _stamp_seconds(stamp) -> float:
     return float(stamp.sec) + 1.0e-9 * float(stamp.nanosec)
 
 
+def joint_state_to_sim(msg, joint_names, signs, offsets, load_source: str, load_scale: float,
+                       closing_sign: float) -> tuple[np.ndarray, float]:
+    """실물 JointState -> MuJoCo 관절 순서·규약의 관절값 6개와 그리퍼 부하(N·m, 닫는 방향이 +).
+
+    q_sim = sign × q_real + offset. 부하는 effort × sign(그리퍼) × load_scale에 시뮬레이션 gripper_load와 같은 부호를 맞춘다.
+    ros_node(정책 실행)와 joint_check(점검)가 같은 변환을 쓴다.
+    """
+    index = {name: i for i, name in enumerate(msg.name)}
+    missing = [n for n in joint_names if n not in index]
+    if missing:
+        raise RuntimeError(f"joint state is missing {missing} (has {list(msg.name)})")
+    ids = [index[n] for n in joint_names]
+    q_real = np.asarray([msg.position[i] for i in ids], dtype=np.float64)
+    q = signs * q_real + offsets
+    load = 0.0
+    if load_source == "effort":
+        if len(msg.effort) <= ids[GRIPPER]:
+            raise RuntimeError("joint state has no effort for the gripper (gripper_load_source=effort)")
+        effort = signs[GRIPPER] * float(msg.effort[ids[GRIPPER]]) * load_scale
+        load = closing_sign * effort
+    return q, load
+
+
 def main(argv: Optional[list[str]] = None) -> None:
     import rclpy
     from geometry_msgs.msg import PoseStamped
@@ -141,20 +164,8 @@ def main(argv: Optional[list[str]] = None) -> None:
             msg = self._joint_msg
             if msg is None:
                 raise RuntimeError("no joint state received")
-            index = {name: i for i, name in enumerate(msg.name)}
-            missing = [n for n in self.joint_names if n not in index]
-            if missing:
-                raise RuntimeError(f"joint state is missing {missing} (has {list(msg.name)})")
-            ids = [index[n] for n in self.joint_names]
-            q_real = np.asarray([msg.position[i] for i in ids], dtype=np.float64)
-            q = self.signs * q_real + self.offsets
-            load = 0.0
-            if self.load_source == "effort":
-                if len(msg.effort) <= ids[GRIPPER]:
-                    raise RuntimeError("joint state has no effort for the gripper (gripper_load_source=effort)")
-                effort = self.signs[GRIPPER] * float(msg.effort[ids[GRIPPER]]) * self.load_scale
-                load = self.runtime.controller._closing_sign * effort    # 시뮬레이션 gripper_load와 같은 부호
-            return q, load
+            return joint_state_to_sim(msg, self.joint_names, self.signs, self.offsets, self.load_source,
+                                      self.load_scale, self.runtime.controller._closing_sign)
 
         def _publish_targets(self, q_sim: np.ndarray) -> None:
             q_real = (np.asarray(q_sim, dtype=np.float64) - self.offsets) / self.signs
