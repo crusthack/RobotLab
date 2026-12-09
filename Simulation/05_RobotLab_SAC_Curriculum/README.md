@@ -6,20 +6,20 @@
 - **규칙 기반 제어 없음:** 01에 있던 손목 자동 정렬과 규칙 기반 시연 prefill을 없앴다. 학습에도 실행에도 규칙 기반 제어기를 쓰지 않는다. `scripted.py`는 환경과 실물 파이프라인을 점검하는 도구로만 남겼다.
 - **학습 3단계:**
   1. 특권 관측을 쓰는 RL 선생을 커리큘럼으로 학습한다.
-  2. DAgger로 선생을 학생에게 증류한다.
-  3. 실물 관측만 쓰는 학생을 SAC로 미세조정한다.
+  2. DAgger로 선생을 학생에게 증류한다. 학생 관측은 최근 4스텝을 쌓는다.
+  3. 실물 관측만 쓰는 학생 actor를 **비대칭 SAC**로 더 학습한다. critic만 특권 관측을 보고, 선생 critic을 이식해 시작한다.
 
-**학습된 가중치와 벤치마크 결과는 아직 없다.** 아래 명령으로 학습해야 한다. 이 폴더를 만들 때 확인한 범위는 이 문서 끝의 [구현 확인 기록](#구현-확인-기록)에 적었다.
+학습된 정책, 평가 기록, 영상은 [Doc/05_RobotLab_SAC_Curriculum](../../Doc/05_RobotLab_SAC_Curriculum/README.md)에 있다. 실물 시연용 학생은 `asym_s13_v1` policy_best다 (시드 0~99 74/100). 이 폴더를 만들 때 확인한 범위는 이 문서 끝의 [구현 확인 기록](#구현-확인-기록)에 적었다.
 
 ## 01과 무엇이 다른가
 
 | 항목 | 01 SAC Original | 05 SAC Curriculum | 바꾼 이유 |
 |---|---|---|---|
 | 행동 | 4차원 (xyz, 그리퍼) | **5차원 (xyz, 손목 yaw, 그리퍼)** | 01은 제어기가 손목을 큐브 yaw에 자동 정렬했다. 이제 정책이 결정한다. |
-| 작업 공간 z 하한 | 0.000 m | **0.006 m** | 놓인 큐브 중심(약 0.0077) 바로 아래. 01은 작업판을 최대 550/600 스텝 누르는 동작을 학습했다. |
+| 작업 공간 z 하한 | 0.000 m | **0.012 m** | 01은 작업판을 최대 550/600 스텝 누르는 동작을 학습했다. 35° 접근 자세에서 fixed jaw 끝이 grasp point보다 최대 15.5 mm 아래에 있어, 놓인 큐브 중심(약 0.0077)보다 4.3 mm 위로 잡았다. |
 | 보상 | 도달 단계 값을 매 스텝 지급 | **potential 차분 shaping + 성공 보너스 + 시간 비용** | 01에서는 큐브를 들고 버티는 가치(약 75)와 내려놓는 가치(약 98)의 차이가 작았다. 실제로 10회 중 7회가 LIFTED에서 멈췄다. |
 | 탐색 | 규칙 기반 시연 100회 prefill | **역방향 커리큘럼** (release → place → carry → close → descend → grasp → full) | 규칙 기반 제어에 의존하지 않고 끝 단계부터 연습한다. |
-| 관측 | 26차원 | 학생 **29차원** (jaw-큐브 상대 yaw 추가). 선생은 여기에 특권 정보 16차원을 더해 **45차원** | 특권정보 전문가 증류 |
+| 관측 | 26차원 | 학생 **29차원** (jaw-큐브 상대 yaw 추가), 최근 4스텝을 쌓아 116차원. 선생은 29차원에 특권 정보 16차원을 더해 **45차원** | 특권정보 전문가 증류. 이력은 서보 부하 기반 파지 추정의 지연을 보완 |
 | 실물 이전 | 카메라 지연·가림·잡음 | + 큐브 질량·마찰, 서보 게인, 관절 영점·잡음, 행동 지연 무작위화 | sim-to-real |
 
 ### 보상 (`pick_place/reward.py`)
@@ -40,7 +40,7 @@ shaping은 `10 × (Φ(s′) − Φ(s))`로만 준다(Ng et al., 1999의 potentia
 | 목표 안 작업면 위에서 jaw를 여는 중 | 1.4 |
 | 해제·정지, 유지 시간 비례 | 1.6–1.8 |
 
-나머지 항: 성공 +50, 실패 −10, 시간 −0.02/스텝, 작업판 접촉 −0.03, IK 거부 −0.05, 행동 변화량² −0.01.
+나머지 항: 성공 +50, 실패 −10, 시간 −0.02/스텝, 작업판 접촉 −0.03, IK 거부 −0.05, 행동 변화량² −0.01, 누름 벌점(큐브·로봇이 작업면을 누르는 힘이 2 N을 넘으면 10 N당 −0.02, 스텝당 최대 −0.10).
 
 `teacher_s13`(200만 스텝)은 grasp 단계에서 180만 스텝 동안 성공률 0.05%였다. 학습된 정책은 큐브에서 멀어져 작업 공간 천장에 머물렀다. 잡으려다 실패하면(약 −16~−23) 도망치는 것(약 −10)보다 손해였기 때문이다. 그래서 다음을 바꿨다.
 - 작업판 접촉을 −0.2에서 −0.03으로 낮췄다. 규칙 기반 정책도 성공한 회차에서 6–14스텝 닿는다.
@@ -54,11 +54,12 @@ shaping은 `10 × (Φ(s′) − Φ(s))`로만 준다(Ng et al., 1999의 potentia
 | release | 큐브를 쥔 채 작업면 바로 위 (밑면 3–6 mm). 쥔 뒤 큐브 밑면 전체가 목표 안 | 5 s | 0 s (완전 해제·정지 순간) |
 | place | 큐브를 쥔 채 목표 위 (±12 mm, 밑면 6–25 mm) | 6 s | 1 s |
 | carry | 큐브를 쥔 채 집기 영역에서 들어 올림 (밑면 8–35 mm) | 15 s | 2 s |
-| close | 그리퍼를 연 채 jaw가 이미 큐브 양옆 (높이 0–4 mm, xy ±3 mm, jaw 정렬 오차 ±0.08 rad) | 16 s | 2 s |
-| descend | 그리퍼를 연 채 큐브 위 5–15 mm (xy ±5 mm, jaw 정렬 오차 ±0.2 rad) | 18 s | 2 s |
-| grasp | 그리퍼를 연 채 큐브 위 1.5–4 cm (jaw 정렬 오차 ±0.35 rad) | 20 s | 2 s |
+| close | 그리퍼를 연 채 jaw가 이미 큐브 양옆 (grasp point가 큐브 중심 위 4.5–8 mm, xy ±3 mm, jaw 정렬 오차 ±0.08 rad) | 16 s | 2 s |
+| descend | 그리퍼를 연 채 큐브 위 10–20 mm (xy ±5 mm, jaw 정렬 오차 ±0.2 rad) | 18 s | 2 s |
+| grasp | 그리퍼를 연 채 큐브 위 2–4.5 cm (xy ±8 mm, jaw 정렬 오차 ±0.35 rad) | 20 s | 2 s |
 | full | 공식 시작 조건 | 30 s | 2 s (공식) |
 
+- 쥔 상태는 grasp point를 큐브 중심보다 4.5–7.5 mm 위에 두고 잡는다. 정책이 실제로 집는 높이(z 하한 이상)와 맞춘 것이다. 로봇이 작업면에 0.5 mm 넘게 박힌 시작 상태는 버린다.
 - 쥔 상태는 무중력에서 그리퍼를 닫아 만든다. 그런 다음 중력을 되돌리고 두 jaw 접촉과 서보 부하 기반 파지 추정이 모두 성립하는지 확인한다. 최대 16번 시도하고, 모두 실패하면 full로 대체한다. 실측 생성률은 release 27/30, place·carry 30/30이다.
 - close·descend는 carry(쥔 상태)와 grasp(1.5–4 cm 위) 사이 간극을 메운다. close 시작 상태에서 닫고 들어 올리기만 해도 30/30이 파지한다.
 - release 단계는 place보다 한 단계 더 끝에 가까운 출발점이다. 내리기를 빼고 열기만 남겼다. 현재 release 시작 상태에서는 열고 물러나기만 해도 27/27이 성공한다.
@@ -74,7 +75,18 @@ shaping은 `10 × (Φ(s′) − Φ(s))`로만 준다(Ng et al., 1999의 potentia
 - 선생은 RL 정책이다. 실제 큐브 위치·yaw·속도, 두 jaw 접촉, 작업면 접촉, 판정 래치, 밑면 높이를 추가로 관측한다.
 - DAgger 방식으로 학생과 선생을 섞어 실행한다. 선생 비율은 1.0에서 0까지 줄인다. 방문한 상태마다 선생의 행동을 학생 관측에 대한 정답으로 모은다.
 - 학생 actor 학습: 결정적 행동의 MSE에, 탐색 표준편차를 0.2로 맞추는 항을 더한다.
-- 학생 미세조정: 처음 2만 스텝은 actor를 고정하고 critic만 학습한다. 엔트로피 계수는 0.02에서 시작한다.
+- 학생 관측 이력: `distill.student_history`(기본 4)만큼 최근 관측을 오래된 것부터 이어 붙인다. 정책 파일에 길이가 저장되어 평가 도구와 실물 노드가 그대로 따른다.
+- 대칭 SAC 미세조정(`--role student`)은 actor와 critic이 모두 학생 관측을 본다. 새 물리에서 critic이 발산했다 (`student_s13_v4`, final 19/100).
+
+### 비대칭 SAC (`pick_place/asymmetric.py`)
+
+critic은 학습할 때만 쓰므로 특권 관측을 줘도 실물 실행에 영향이 없다. 알고리즘은 SB3 `SAC` 그대로이고 policy 클래스만 다르다.
+
+- 관측은 `[학생 관측 4프레임 116 | 특권 정보 16]`이다. actor는 앞 116차원만, critic은 전부 본다.
+- critic은 선생 critic을 이식해 시작한다. 학생 최신 프레임 + 특권 정보가 선생 관측 45차원과 같으므로 그 가중치를 복사하고, 이전 3프레임 가중치는 0으로 둔다.
+- actor는 증류 정책에서 시작한다. BC anchor는 같은 순간 선생 actor가 낸 행동을 정답으로 쓴다 (`training.asymmetric.bc_target: teacher`, 가중치 0.4).
+- 처음 5만 스텝은 actor를 고정하고 critic만 학습한다.
+- 저장: 학습 모델은 `asym_best.zip`·`asym_final.zip`, actor만 떼어 낸 학생 정책은 `policy_best.zip`·`policy_final.zip`이다. 평가·영상·실물 노드에는 `policy_*.zip`을 쓴다.
 
 ## WSL에서 학습하기
 
@@ -133,20 +145,23 @@ time python -m pick_place.distill --teacher outputs/teacher_s13/policy_best.zip 
 cat outputs/distill_s13/history.csv   # 회차별 선생 비율, 표본 수, 학생 검증 성공률
 ```
 
-### 4. 3단계: 학생 SAC 미세조정 (실물 관측만)
+### 4. 3단계: 비대칭 SAC (actor는 실물 관측만)
 
 ```bash
-time python -m pick_place.train --role student --init-policy outputs/distill_s13/policy_best.zip --run-name student_s13
+time python -m pick_place.train --role asymmetric --init-policy outputs/distill_s13/policy_best.zip \
+    --teacher outputs/teacher_s13/policy_final.zip --run-name asym_s13 --device cuda   # 기본 100만 스텝
 ```
+
+대칭 SAC 미세조정(`--role student`, critic도 학생 관측)도 남아 있지만 비교용이다.
 
 ### 5. 평가, 벤치마크, 영상
 
 실물 배포 대상은 **학생** 정책이다. 선생 정책도 같은 명령으로 평가할 수 있지만 특권 관측을 쓰므로 실물에는 올릴 수 없다.
 
 ```bash
-python -m pick_place.evaluate --policy outputs/student_s13/policy_best.zip --seeds 0-9 --output-dir outputs/student_s13/test_best
-python -m pick_place.benchmark --policy outputs/student_s13/policy_best.zip --start-seed 1700000 --trials 320  # 다른 모델과 같은 복합 시험
-python -m pick_place.record_video --policy outputs/student_s13/policy_best.zip --seeds 0-9 --output outputs/student_s13/test_best/simulation.mp4
+python -m pick_place.evaluate --policy outputs/asym_s13/policy_best.zip --seeds 0-99 --output-dir outputs/asym_s13/eval100_best
+python -m pick_place.benchmark --policy outputs/asym_s13/policy_best.zip --start-seed 1700000 --trials 320  # 다른 모델과 같은 복합 시험
+MUJOCO_GL=egl python -m pick_place.record_video --policy outputs/asym_s13/policy_best.zip --seeds 0-9 --no-preview --output outputs/asym_s13/video/simulation.mp4
 ```
 
 ### 6. 실물 실행 (ROS 2 노드, 20 Hz)
@@ -206,7 +221,9 @@ ros2 topic echo --once /sim/result
 | `--reward shaped` | 01의 보상으로 학습 |
 | `--no-curriculum` | 공식 시작 조건으로만 학습 |
 | `--no-randomize` | 도메인 무작위화 끄기 |
-| `--critic-warmup-steps N` | 학생 미세조정의 critic 예열 길이 |
+| `--critic-warmup-steps N` | 학생·비대칭 SAC의 critic 예열 길이 |
+| `--role student` | 대칭 SAC 미세조정 (critic도 학생 관측) |
+| `training.asymmetric.bc_target: distilled` | 비대칭 SAC의 BC 정답을 선생 대신 증류 정책 사본으로 |
 
 ## 구현 확인 기록
 
