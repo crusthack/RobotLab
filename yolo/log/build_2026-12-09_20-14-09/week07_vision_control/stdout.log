@@ -1,0 +1,44 @@
+running develop
+Removing /home/wen/RobotLab/yolo/install/week07_vision_control/lib/python3.10/site-packages/week07-vision-control.egg-link (link to .)
+running egg_info
+writing ../build/week07_vision_control/week07_vision_control.egg-info/PKG-INFO
+writing dependency_links to ../build/week07_vision_control/week07_vision_control.egg-info/dependency_links.txt
+writing entry points to ../build/week07_vision_control/week07_vision_control.egg-info/entry_points.txt
+writing requirements to ../build/week07_vision_control/week07_vision_control.egg-info/requires.txt
+writing top-level names to ../build/week07_vision_control/week07_vision_control.egg-info/top_level.txt
+reading manifest file '../build/week07_vision_control/week07_vision_control.egg-info/SOURCES.txt'
+writing manifest file '../build/week07_vision_control/week07_vision_control.egg-info/SOURCES.txt'
+running build
+running build_py
+creating /home/wen/RobotLab/yolo/build/week07_vision_control/build
+creating /home/wen/RobotLab/yolo/build/week07_vision_control/build/lib
+creating /home/wen/RobotLab/yolo/build/week07_vision_control/build/lib/week07_vision_control
+copying week07_vision_control/__init__.py -> /home/wen/RobotLab/yolo/build/week07_vision_control/build/lib/week07_vision_control
+copying week07_vision_control/yolo_object_detector.py -> /home/wen/RobotLab/yolo/build/week07_vision_control/build/lib/week07_vision_control
+copying week07_vision_control/vision_common.py -> /home/wen/RobotLab/yolo/build/week07_vision_control/build/lib/week07_vision_control
+copying week07_vision_control/top_camera_publisher.py -> /home/wen/RobotLab/yolo/build/week07_vision_control/build/lib/week07_vision_control
+running install
+running install_lib
+creating /home/wen/RobotLab/yolo/install/week07_vision_control/lib/python3.10/site-packages/week07_vision_control
+copying /home/wen/RobotLab/yolo/build/week07_vision_control/build/lib/week07_vision_control/__init__.py -> /home/wen/RobotLab/yolo/install/week07_vision_control/lib/python3.10/site-packages/week07_vision_control
+copying /home/wen/RobotLab/yolo/build/week07_vision_control/build/lib/week07_vision_control/yolo_object_detector.py -> /home/wen/RobotLab/yolo/install/week07_vision_control/lib/python3.10/site-packages/week07_vision_control
+copying /home/wen/RobotLab/yolo/build/week07_vision_control/build/lib/week07_vision_control/vision_common.py -> /home/wen/RobotLab/yolo/install/week07_vision_control/lib/python3.10/site-packages/week07_vision_control
+copying /home/wen/RobotLab/yolo/build/week07_vision_control/build/lib/week07_vision_control/top_camera_publisher.py -> /home/wen/RobotLab/yolo/install/week07_vision_control/lib/python3.10/site-packages/week07_vision_control
+byte-compiling /home/wen/RobotLab/yolo/install/week07_vision_control/lib/python3.10/site-packages/week07_vision_control/__init__.py to __init__.cpython-310.pyc
+byte-compiling /home/wen/RobotLab/yolo/install/week07_vision_control/lib/python3.10/site-packages/week07_vision_control/yolo_object_detector.py to yolo_object_detector.cpython-310.pyc
+byte-compiling /home/wen/RobotLab/yolo/install/week07_vision_control/lib/python3.10/site-packages/week07_vision_control/vision_common.py to vision_common.cpython-310.pyc
+byte-compiling /home/wen/RobotLab/yolo/install/week07_vision_control/lib/python3.10/site-packages/week07_vision_control/top_camera_publisher.py to top_camera_publisher.cpython-310.pyc
+running install_data
+copying resource/week07_vision_control -> /home/wen/RobotLab/yolo/install/week07_vision_control/share/ament_index/resource_index/packages
+copying package.xml -> /home/wen/RobotLab/yolo/install/week07_vision_control/share/week07_vision_control
+copying config/vision.yaml -> /home/wen/RobotLab/yolo/install/week07_vision_control/share/week07_vision_control/config
+copying launch/object_detection.launch.py -> /home/wen/RobotLab/yolo/install/week07_vision_control/share/week07_vision_control/launch
+copying models/README.md -> /home/wen/RobotLab/yolo/install/week07_vision_control/share/week07_vision_control/models
+copying models/vision_pose_best.vision.json -> /home/wen/RobotLab/yolo/install/week07_vision_control/share/week07_vision_control/models
+copying models/vision_pose_best.pt -> /home/wen/RobotLab/yolo/install/week07_vision_control/share/week07_vision_control/models
+running install_egg_info
+Copying ../build/week07_vision_control/week07_vision_control.egg-info to /home/wen/RobotLab/yolo/install/week07_vision_control/lib/python3.10/site-packages/week07_vision_control-4.0.0-py3.10.egg-info
+running install_scripts
+Installing top_camera_publisher script to /home/wen/RobotLab/yolo/install/week07_vision_control/lib/week07_vision_control
+Installing yolo_object_detector script to /home/wen/RobotLab/yolo/install/week07_vision_control/lib/week07_vision_control
+writing list of installed files to '/home/wen/RobotLab/yolo/build/week07_vision_control/install.log'

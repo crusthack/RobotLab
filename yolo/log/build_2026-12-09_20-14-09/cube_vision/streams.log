@@ -1,0 +1,44 @@
+[1.303s] Invoking command in '/home/wen/RobotLab/yolo/cube_vision': AMENT_PREFIX_PATH=/home/wen/RobotLab/yolo/install/week07_vision_control:${AMENT_PREFIX_PATH} PS1=(.venv) PYTHONPATH=/home/wen/RobotLab/yolo/build/cube_vision/prefix_override:/usr/lib/python3/dist-packages/colcon_core/task/python/colcon_distutils_commands:/home/wen/RobotLab/yolo/install/cube_vision/lib/python3.10/site-packages:/home/wen/RobotLab/yolo/install/week07_vision_control/lib/python3.10/site-packages:${PYTHONPATH} VIRTUAL_ENV_PROMPT=(.venv) /usr/bin/python3 -W ignore:setup.py install is deprecated -W ignore:easy_install command is deprecated setup.py egg_info --egg-base ../build/cube_vision build --build-base /home/wen/RobotLab/yolo/build/cube_vision/build install --record /home/wen/RobotLab/yolo/build/cube_vision/install.log --install-scripts $base/lib/cube_vision --single-version-externally-managed install_data
+[1.794s] running egg_info
+[1.795s] creating ../build/cube_vision/cube_vision.egg-info
+[1.795s] writing ../build/cube_vision/cube_vision.egg-info/PKG-INFO
+[1.797s] writing dependency_links to ../build/cube_vision/cube_vision.egg-info/dependency_links.txt
+[1.797s] writing entry points to ../build/cube_vision/cube_vision.egg-info/entry_points.txt
+[1.797s] writing requirements to ../build/cube_vision/cube_vision.egg-info/requires.txt
+[1.798s] writing top-level names to ../build/cube_vision/cube_vision.egg-info/top_level.txt
+[1.798s] writing manifest file '../build/cube_vision/cube_vision.egg-info/SOURCES.txt'
+[1.801s] reading manifest file '../build/cube_vision/cube_vision.egg-info/SOURCES.txt'
+[1.802s] writing manifest file '../build/cube_vision/cube_vision.egg-info/SOURCES.txt'
+[1.804s] running build
+[1.805s] running build_py
+[1.805s] creating /home/wen/RobotLab/yolo/build/cube_vision/build
+[1.805s] creating /home/wen/RobotLab/yolo/build/cube_vision/build/lib
+[1.806s] creating /home/wen/RobotLab/yolo/build/cube_vision/build/lib/cube_vision
+[1.806s] copying cube_vision/cube_geometry.py -> /home/wen/RobotLab/yolo/build/cube_vision/build/lib/cube_vision
+[1.807s] copying cube_vision/cube_pose_detector.py -> /home/wen/RobotLab/yolo/build/cube_vision/build/lib/cube_vision
+[1.807s] copying cube_vision/__init__.py -> /home/wen/RobotLab/yolo/build/cube_vision/build/lib/cube_vision
+[1.807s] running install
+[1.807s] running install_lib
+[1.808s] creating /home/wen/RobotLab/yolo/install/cube_vision/lib/python3.10/site-packages/cube_vision
+[1.808s] copying /home/wen/RobotLab/yolo/build/cube_vision/build/lib/cube_vision/cube_geometry.py -> /home/wen/RobotLab/yolo/install/cube_vision/lib/python3.10/site-packages/cube_vision
+[1.808s] copying /home/wen/RobotLab/yolo/build/cube_vision/build/lib/cube_vision/cube_pose_detector.py -> /home/wen/RobotLab/yolo/install/cube_vision/lib/python3.10/site-packages/cube_vision
+[1.808s] copying /home/wen/RobotLab/yolo/build/cube_vision/build/lib/cube_vision/__init__.py -> /home/wen/RobotLab/yolo/install/cube_vision/lib/python3.10/site-packages/cube_vision
+[1.809s] byte-compiling /home/wen/RobotLab/yolo/install/cube_vision/lib/python3.10/site-packages/cube_vision/cube_geometry.py to cube_geometry.cpython-310.pyc
+[1.817s] byte-compiling /home/wen/RobotLab/yolo/install/cube_vision/lib/python3.10/site-packages/cube_vision/cube_pose_detector.py to cube_pose_detector.cpython-310.pyc
+[1.819s] byte-compiling /home/wen/RobotLab/yolo/install/cube_vision/lib/python3.10/site-packages/cube_vision/__init__.py to __init__.cpython-310.pyc
+[1.820s] running install_data
+[1.821s] creating /home/wen/RobotLab/yolo/install/cube_vision/share/ament_index
+[1.821s] creating /home/wen/RobotLab/yolo/install/cube_vision/share/ament_index/resource_index
+[1.821s] creating /home/wen/RobotLab/yolo/install/cube_vision/share/ament_index/resource_index/packages
+[1.821s] copying resource/cube_vision -> /home/wen/RobotLab/yolo/install/cube_vision/share/ament_index/resource_index/packages
+[1.822s] copying package.xml -> /home/wen/RobotLab/yolo/install/cube_vision/share/cube_vision
+[1.822s] creating /home/wen/RobotLab/yolo/install/cube_vision/share/cube_vision/config
+[1.822s] copying config/cube_pose.yaml -> /home/wen/RobotLab/yolo/install/cube_vision/share/cube_vision/config
+[1.822s] creating /home/wen/RobotLab/yolo/install/cube_vision/share/cube_vision/launch
+[1.822s] copying launch/cube_vision.launch.py -> /home/wen/RobotLab/yolo/install/cube_vision/share/cube_vision/launch
+[1.822s] running install_egg_info
+[1.825s] Copying ../build/cube_vision/cube_vision.egg-info to /home/wen/RobotLab/yolo/install/cube_vision/lib/python3.10/site-packages/cube_vision-2.0.0-py3.10.egg-info
+[1.827s] running install_scripts
+[1.868s] Installing cube_pose_detector script to /home/wen/RobotLab/yolo/install/cube_vision/lib/cube_vision
+[1.868s] writing list of installed files to '/home/wen/RobotLab/yolo/build/cube_vision/install.log'
+[1.940s] Invoked command in '/home/wen/RobotLab/yolo/cube_vision' returned '0': AMENT_PREFIX_PATH=/home/wen/RobotLab/yolo/install/week07_vision_control:${AMENT_PREFIX_PATH} PS1=(.venv) PYTHONPATH=/home/wen/RobotLab/yolo/build/cube_vision/prefix_override:/usr/lib/python3/dist-packages/colcon_core/task/python/colcon_distutils_commands:/home/wen/RobotLab/yolo/install/cube_vision/lib/python3.10/site-packages:/home/wen/RobotLab/yolo/install/week07_vision_control/lib/python3.10/site-packages:${PYTHONPATH} VIRTUAL_ENV_PROMPT=(.venv) /usr/bin/python3 -W ignore:setup.py install is deprecated -W ignore:easy_install command is deprecated setup.py egg_info --egg-base ../build/cube_vision build --build-base /home/wen/RobotLab/yolo/build/cube_vision/build install --record /home/wen/RobotLab/yolo/build/cube_vision/install.log --install-scripts $base/lib/cube_vision --single-version-externally-managed install_data

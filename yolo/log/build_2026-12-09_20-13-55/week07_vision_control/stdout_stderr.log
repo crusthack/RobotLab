@@ -1,0 +1,18 @@
+running develop
+running egg_info
+writing week07_vision_control.egg-info/PKG-INFO
+writing dependency_links to week07_vision_control.egg-info/dependency_links.txt
+writing entry points to week07_vision_control.egg-info/entry_points.txt
+writing requirements to week07_vision_control.egg-info/requires.txt
+writing top-level names to week07_vision_control.egg-info/top_level.txt
+reading manifest file 'week07_vision_control.egg-info/SOURCES.txt'
+writing manifest file 'week07_vision_control.egg-info/SOURCES.txt'
+running build_ext
+Creating /home/wen/RobotLab/yolo/install/week07_vision_control/lib/python3.10/site-packages/week07-vision-control.egg-link (link to .)
+Installing top_camera_publisher script to /home/wen/RobotLab/yolo/install/week07_vision_control/lib/week07_vision_control
+Installing yolo_object_detector script to /home/wen/RobotLab/yolo/install/week07_vision_control/lib/week07_vision_control
+
+Installed /home/wen/RobotLab/yolo/build/week07_vision_control
+running symlink_data
+symbolically linking /home/wen/RobotLab/yolo/build/week07_vision_control/resource/week07_vision_control -> /home/wen/RobotLab/yolo/install/week07_vision_control/share/ament_index/resource_index/packages
+error: [Errno 17] File exists: '/home/wen/RobotLab/yolo/build/week07_vision_control/resource/week07_vision_control' -> '/home/wen/RobotLab/yolo/install/week07_vision_control/share/ament_index/resource_index/packages/week07_vision_control'

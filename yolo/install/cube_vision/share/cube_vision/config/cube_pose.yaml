@@ -1,0 +1,37 @@
+# week7 YOLO 검출 -> base_link 큐브 xy·yaw (cube_vision 프로젝트 층 설정)
+# 클래스·카메라·학습·추론 설정은 week07_vision_control/config/vision.yaml 하나만 쓴다 (여기 두지 않음).
+
+# /vision/cube/pose로 내보낼 YOLO 클래스 (week07 vision.yaml의 classes 이름)
+target_class: cube1
+
+cube:
+  size_m: 0.025            # 큐브 한 변
+  # 색상 분할 윤곽을 base_link로 옮긴 최소 외접 사각형의 두 변이 size_m의 ±이 비율 밖이면 버린다.
+  # 옆면이 보이면 한 변이 길어지므로 꼭짓점 방식(±30%)보다 넓게 둔다.
+  size_tolerance: 0.50
+
+segmentation:
+  # YOLO Box 안에서 큐브를 찾는 HSV 범위 (OpenCV: H 0~179, S·V 0~255). 여러 개면 합친다.
+  # 기본값은 초록 큐브. 조명이 바뀌면 cube_calibrate.py --check 화면의 윤곽을 보며 조정한다.
+  hsv_ranges:
+    - [[35, 60, 40], [85, 255, 255]]
+  box_margin_px: 4         # Box를 이만큼 넓혀서 분할 (Box가 큐브를 살짝 자르는 경우 대비)
+  min_area_px: 150         # 이보다 작은 영역은 검출 실패로 본다 (640x480 기준)
+
+# 상대 경로는 yolo/ 를 기준으로 한다 (스크립트용). ROS 노드는 launch 인자 calibration_path를 쓴다.
+paths:
+  calibration: cube_vision/config/top_camera_calibration.yaml
+
+calibration:
+  frames: 15               # 점마다 평균할 검출 프레임 수 (중앙값)
+  # 큐브 중심을 놓을 base_link xy (m). 작업판에 실제로 표시한 위치로 바꾼다.
+  # 최소 4개, 작업 영역(시작 범위 + 목표)을 고르게 덮는 6개 이상을 권장한다.
+  points_m:
+    - [0.270, -0.060]
+    - [0.330, -0.060]
+    - [0.330, 0.060]
+    - [0.270, 0.060]
+    - [0.300, 0.000]
+    - [0.390, 0.000]
+    - [0.415, -0.025]
+    - [0.415, 0.025]

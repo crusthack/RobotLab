@@ -214,6 +214,37 @@ ros2 topic pub --once /policy_runner/enable std_msgs/msg/Bool "{data: true}"
 ros2 topic echo --once /sim/result
 ```
 
+**YOLO까지 묶은 통합 시험** (`pick_place/yolo_integration.py`): 위 브리지가 `/vision/cube/pose` 대신 탑 카메라 영상을 그려 `/top_cam`으로 보내고(`-p cube_source:=image`), 실물과 같은 `yolo/cube_vision` 노드(week7 YOLO + homography + HSV yaw)가 그 영상에서 `/vision/cube/pose`를 만든다. 정책 노드·토픽·판정은 위와 같다.
+
+```text
+ros_sim_bridge ── /top_cam ──▶ cube_pose_detector (~/week7/.venv, GPU) ── /vision/cube/pose ──▶ ros_node (05 학생 SAC)
+      ▲   /joint_states, /sim/cube_truth, /sim/result                                              │
+      └──────────────────────────────────────── /joint_targets ◀────────────────────────────────────┘
+```
+
+```bash
+source ~/ros2_base/install/setup.bash
+# 한 번: yolo/ 에서 week07_vision_control, cube_vision 빌드 (yolo/README.md 5절, week7 venv로)
+.venv/bin/python -m pick_place.yolo_integration --seeds 0-9                      # YOLO 경로
+.venv/bin/python -m pick_place.yolo_integration --seeds 0-9 --cube-source pose   # 같은 시험, YOLO 없이 (비교 기준)
+```
+
+- 실행기는 `ROS_DOMAIN_ID=77`에서 세 프로세스를 띄운다. 검출 노드는 `--vision-python`(기본 `~/week7/.venv/bin/python3`, ultralytics + CUDA torch), 나머지는 이 venv를 쓴다. 시드마다 브리지를 새로 띄우고, 그 시드 큐브의 YOLO pose가 들어오면 `/policy_runner/enable`을 보낸다.
+- 보정은 시뮬레이션 카메라용으로 새로 만든다(`pick_place/sim_camera.py`). 실물 `cube_calibrate.py`처럼 큐브를 yaw 0으로 보정점에 놓고, 큐브 8꼭짓점을 카메라 모델로 투영한 Box 중심을 대응점으로 쓴다. 실물 보정 파일은 건드리지 않는다.
+- YOLO는 실물 사진으로만 학습했다. 노란 시뮬레이션 그리퍼가 큐브 옆에 오면 큐브를 놓치므로, 영상은 기본으로 로봇을 흰색, 큐브를 실물 초록으로 그린다(`--appearance lab`, 색만 바꾸고 물리는 같다). `--confidence`로 이 시험에서만 YOLO 임계값을 바꿀 수 있다.
+- 결과(`outputs/yolo_integration/<시각>_<cube_source>/`): `results.json`·`results.csv`(시드별 판정, YOLO 검출률, 놓인 큐브의 xy·yaw 오차(`/sim/cube_truth`와 촬영 시각으로 맞춤), 촬영→pose 도착 지연), `debug/`(시작·종료 시점 YOLO 표시 영상), `logs/`(노드별 로그).
+
+Jetson에서 `asym_s13_v1` policy_best로 시드 0–9를 돌린 결과(2026-12-09, 회차당 1회라 표본이 작다):
+
+| 경로 | 성공 | 비고 |
+|---|---:|---|
+| 오프라인 평가 (`evaluate`, 동기 실행) | 7/10 | Doc 기록 |
+| ROS, 시뮬레이션 검출기 (`--cube-source pose`) | 3/10 | 나머지 7회 시간 초과. 비동기 ROS 경로 자체에서 성능이 떨어진다 |
+| ROS, YOLO (`--appearance lab`) | 5/10 | 시간 초과 3, 시작 검출 없음 2 (시드 3, 4) |
+
+- YOLO 경로: 큐브를 검출하면 위치 오차 중앙값 1.7 mm(p95 3.8 mm), yaw 오차 중앙값 0.4°(p95 7°), 촬영→pose 도착 지연 중앙값 61 ms다. 실패는 모두 그리퍼가 큐브에 다가갈 때 YOLO가 큐브를 놓친 경우(5 s 검출 없음으로 정책 노드 정지)이거나 처음부터 못 찾은 경우다. 실물 사진으로 학습한 모델을 렌더링 영상에 쓴 결과라 실물 검출률을 대신하지 않는다.
+- 같은 정책이 동기 평가 7/10, ROS 경로 3/10이므로, 실물에서도 두 루프의 시간 어긋남이 성능을 떨어뜨릴 수 있다. 원인은 아직 확인하지 않았다.
+
 실물 장비에서는 아직 시험하지 않았다.
 
 ### 비교 실험 옵션
