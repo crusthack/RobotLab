@@ -150,6 +150,15 @@ training:
     ent_coef: 0.005              # 고정값: 탐색 잡음이 mm 단위 집기를 흐트러뜨리지 않게
     critic_warmup_steps: 100000  # 이 step 동안 actor를 고정하고 critic만 학습
     bc_weight: 0.4               # 증류 actor 고정 사본에 대한 BC 항 (anchored_sac.py, TD3+BC alpha=2.5에 해당)
+    bc_target: distilled
+
+  asymmetric:                    # 3단계 대안: 비대칭 actor-critic (asymmetric.py). critic은 특권 관측도 봄
+    total_timesteps: 1000000
+    learning_starts: 2000
+    ent_coef: 0.005
+    critic_warmup_steps: 50000   # 선생 critic을 이식해 시작하므로 student(10만)보다 짧게
+    bc_weight: 0.4
+    bc_target: teacher           # teacher = 선생 actor 행동 (RL 안의 DAgger) | distilled = 증류 actor 고정 사본
 
   curriculum:                    # 단계 전환 규칙 (train.py)
     stages: [release, place, carry, close, descend, grasp, full]

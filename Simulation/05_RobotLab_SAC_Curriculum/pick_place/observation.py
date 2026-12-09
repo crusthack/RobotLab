@@ -57,7 +57,8 @@ PRIVILEGED_GROUP_SIZES = {
 STUDENT_SIZE = sum(STUDENT_GROUP_SIZES.values())
 PRIVILEGED_SIZE = sum(PRIVILEGED_GROUP_SIZES.values())
 TEACHER_SIZE = STUDENT_SIZE + PRIVILEGED_SIZE
-OBSERVATION_MODES = ("student", "teacher")
+# asymmetric: [학생 관측 history개 | 특권 정보] — 비대칭 actor-critic 학습 전용 (asymmetric.py)
+OBSERVATION_MODES = ("student", "teacher", "asymmetric")
 
 RELATIVE_SCALE_M = 0.10     # 상대 위치 정규화 (10 cm -> 1.0)
 GOAL_SCALE_M = 0.20
@@ -111,7 +112,10 @@ class ObservationBuilder:
     def space(mode: str, history: int = 1) -> spaces.Box:
         if mode not in OBSERVATION_MODES:
             raise ValueError(f"observation mode must be one of {OBSERVATION_MODES}, got {mode!r}")
-        size = STUDENT_SIZE * check_history(history) if mode == "student" else TEACHER_SIZE
+        if mode == "teacher":
+            size = TEACHER_SIZE
+        else:
+            size = STUDENT_SIZE * check_history(history) + (PRIVILEGED_SIZE if mode == "asymmetric" else 0)
         return spaces.Box(low=-1.0, high=1.0, shape=(size,), dtype=np.float32)
 
     @staticmethod

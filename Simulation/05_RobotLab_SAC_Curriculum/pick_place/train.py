@@ -3,11 +3,16 @@
     python -m pick_place.train --role teacher --run-name teacher_s13
     python -m pick_place.distill --teacher outputs/teacher_s13/policy_best.zip --run-name distill_s13
     python -m pick_place.train --role student --init-policy outputs/distill_s13/policy_best.zip --run-name student_s13
+    python -m pick_place.train --role asymmetric --init-policy outputs/distill_s13/policy_best.zip \
+        --teacher outputs/teacher_s13/policy_final.zip --run-name asym_s13
     python -m pick_place.train --role teacher --steps 20000 --n-envs 2 --run-name smoke   # 동작 확인용
 
 teacher  : 특권 관측(teacher) + 커리큘럼(place -> carry -> grasp -> full) + 도메인 무작위화로 SAC 학습.
 student  : 실물 관측(student)만 쓰는 정책. distill.py가 DAgger로 만든 actor에서 시작해
            critic_warmup_steps 동안 critic만 학습한 뒤 actor까지 SAC로 미세조정한다.
+asymmetric: student와 같지만 critic이 특권 관측도 본다 (asymmetric.py). critic은 선생 critic에서, actor는 증류된
+           학생에서 시작하고, BC 대상은 선생 actor(bc_target: teacher) 또는 증류 actor 사본(distilled)이다.
+           policy_best.zip·policy_final.zip은 학생 전용으로 내보낸 정책이고, 학습 모델은 asym_*.zip이다.
 두 역할 모두 정책이 5차원 행동(EE xyz·yaw 이동, 그리퍼 개폐)을 직접 출력한다. 규칙 기반 제어기·시연은 쓰지 않는다.
 
 outputs/<run>/ 에 config_used.yaml, reward_used.py, policy_best.zip, policy_final.zip,
@@ -33,7 +38,8 @@ from .evaluate import evaluate, outputs_directory, sac_policy
 from .reward import REWARD_TYPES
 from .scene import project_directory
 
-ROLE_OBSERVATION = {"teacher": "teacher", "student": "student"}
+ROLE_OBSERVATION = {"teacher": "teacher", "student": "student", "asymmetric": "asymmetric"}
+FINETUNE_ROLES = ("student", "asymmetric")       # 증류된 학생 actor에서 시작하는 역할
 
 
 def _format_seconds(seconds: float) -> str:
@@ -52,7 +58,7 @@ def main() -> None:
     from .curriculum import CurriculumScheduler
 
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--role", choices=("teacher", "student"), required=True)
+    parser.add_argument("--role", choices=tuple(ROLE_OBSERVATION), required=True)
     parser.add_argument("--run-name", default=None)
     parser.add_argument("--reward", choices=REWARD_TYPES, default=None)
     parser.add_argument("--steps", type=int, default=None)
@@ -61,7 +67,9 @@ def main() -> None:
     parser.add_argument("--threads", type=int, default=1, help="torch threads for gradient updates")
     parser.add_argument("--device", default=None, help="cpu | cuda (기본: config.yaml training.device)")
     parser.add_argument("--init-policy", type=Path, default=None,
-                        help="student: distill.py가 저장한 정책 (actor 초기값)")
+                        help="student·asymmetric: distill.py가 저장한 정책 (actor 초기값)")
+    parser.add_argument("--teacher", type=Path, default=None,
+                        help="asymmetric: 선생 정책 (critic 초기값, bc_target=teacher이면 BC 대상)")
     parser.add_argument("--critic-warmup-steps", type=int, default=None,
                         help="student: actor 고정 step 수 (기본: config training.student.critic_warmup_steps)")
     parser.add_argument("--bc-weight", type=float, default=None,
@@ -80,10 +88,12 @@ def main() -> None:
     n_envs = int(args.n_envs or training["n_envs"])
     randomize = not args.no_randomize
     use_curriculum = not args.no_curriculum
-    if args.role == "student" and args.init_policy is None:
-        parser.error("--role student requires --init-policy (distill.py output)")
+    if args.role in FINETUNE_ROLES and args.init_policy is None:
+        parser.error(f"--role {args.role} requires --init-policy (distill.py output)")
     if args.role == "teacher" and args.init_policy is not None:
-        parser.error("--init-policy is only for --role student")
+        parser.error("--init-policy is only for --role student or asymmetric")
+    if (args.role == "asymmetric") != (args.teacher is not None):
+        parser.error("--teacher is required for, and only for, --role asymmetric")
     torch.set_num_threads(args.threads)
     device = str(args.device or training.get("device", "cpu"))
     if device.startswith("cuda") and not torch.cuda.is_available():
@@ -118,9 +128,11 @@ def main() -> None:
         "total_timesteps": total_steps, "seed": seed, "n_envs": n_envs, "device": device, "curriculum": use_curriculum,
         "randomize": randomize, "init_policy": str(args.init_policy) if args.init_policy else None,
         "critic_warmup_steps": (role_config.get("critic_warmup_steps") if args.critic_warmup_steps is None
-                                else args.critic_warmup_steps) if args.role == "student" else None,
+                                else args.critic_warmup_steps) if args.role in FINETUNE_ROLES else None,
         "bc_weight": (role_config.get("bc_weight", 0.0) if args.bc_weight is None else args.bc_weight)
-                     if args.role == "student" else None,
+                     if args.role in FINETUNE_ROLES else None,
+        "bc_target": role_config.get("bc_target", "distilled") if args.role in FINETUNE_ROLES else None,
+        "teacher": str(args.teacher) if args.teacher else None,
         "ent_coef": str(role_config.get("ent_coef", training["ent_coef"])),
         "student_history": history,
         "environment_version": ENVIRONMENT_VERSION,
@@ -236,7 +248,7 @@ def main() -> None:
             score = (summary["success_rate"], mean_stage)
             if score > self.best:
                 self.best = score
-                self.model.save(str(run_directory / "policy_best"))
+                save_policy("best")
             self.logger.record("validation/success_rate", summary["success_rate"])
             self.logger.record("validation/mean_stage", mean_stage)
             rate = self.num_timesteps / max(elapsed, 1e-9)
@@ -248,11 +260,17 @@ def main() -> None:
             return True
 
     from .anchored_sac import AnchoredSAC
+    from . import asymmetric
     bc_weight = 0.0
-    if args.role == "student":
+    if args.role in FINETUNE_ROLES:
         bc_weight = float(role_config.get("bc_weight", 0.0) if args.bc_weight is None else args.bc_weight)
+    net_arch = list(training["network_architecture"])
+    if args.role == "asymmetric":
+        policy_class, policy_kwargs = asymmetric.AsymmetricSACPolicy, asymmetric.policy_kwargs(history, net_arch)
+    else:
+        policy_class, policy_kwargs = "MlpPolicy", {"net_arch": net_arch}
     model = AnchoredSAC(
-        "MlpPolicy", env, bc_weight=bc_weight,
+        policy_class, env, bc_weight=bc_weight,
         learning_rate=float(training["learning_rate"]),
         buffer_size=int(training["buffer_size"]),
         learning_starts=int(role_config.get("learning_starts", training["learning_starts"])),
@@ -262,7 +280,7 @@ def main() -> None:
         ent_coef=role_config.get("ent_coef", training["ent_coef"]),
         train_freq=int(training["train_freq"]),
         gradient_steps=int(training["gradient_steps"]),
-        policy_kwargs={"net_arch": list(training["network_architecture"])},
+        policy_kwargs=policy_kwargs,
         tensorboard_log=str(run_directory / "tensorboard"),
         seed=seed, device=device, verbose=1,
     )
@@ -271,8 +289,31 @@ def main() -> None:
     model.student_history = history
     if init_actor is not None:
         model.policy.actor.load_state_dict(init_actor)
-        model.set_anchor()
-        print(f"Actor initialized from {args.init_policy} (BC anchor weight {bc_weight})", flush=True)
+        print(f"Actor initialized from {args.init_policy}", flush=True)
+        bc_target = role_config.get("bc_target", "distilled")
+        if args.role == "asymmetric":
+            teacher = SAC.load(str(args.teacher), device="cpu")
+            if getattr(teacher, "observation_mode", None) != "teacher":
+                parser.error("--teacher must be a policy trained with --role teacher")
+            if getattr(teacher, "environment_version", None) != ENVIRONMENT_VERSION:
+                parser.error(f"--teacher was trained on {getattr(teacher, 'environment_version', None)}")
+            asymmetric.transplant_teacher_critic(model, teacher)
+            print(f"Critic transplanted from {args.teacher}", flush=True)
+            model.set_anchor(asymmetric.teacher_anchor(model, teacher) if bc_target == "teacher" else None)
+            del teacher
+        else:
+            if bc_target != "distilled":
+                parser.error("training.student.bc_target must be 'distilled'")
+            model.set_anchor()
+        print(f"BC anchor: {bc_target} actor, weight {bc_weight}", flush=True)
+
+    def save_policy(name: str) -> None:
+        """policy_<name>.zip: 평가·배포용. asymmetric은 학습 모델을 asym_<name>.zip으로, 학생 전용 정책을 내보낸다."""
+        if args.role == "asymmetric":
+            model.save(str(run_directory / f"asym_{name}"))
+            asymmetric.export_student(model, history, ENVIRONMENT_VERSION).save(str(run_directory / f"policy_{name}"))
+        else:
+            model.save(str(run_directory / f"policy_{name}"))
 
     progress = ProgressAndValidation()
     callback_list = [progress, CheckpointCallback(
@@ -280,7 +321,7 @@ def main() -> None:
         save_path=str(run_directory / "checkpoints"), name_prefix=f"sac_{args.role}")]
     if scheduler is not None:
         callback_list.insert(0, CurriculumCallback())
-    if args.role == "student":
+    if args.role in FINETUNE_ROLES:
         warmup = role_config["critic_warmup_steps"] if args.critic_warmup_steps is None else args.critic_warmup_steps
         callback_list.insert(0, CriticWarmup(int(warmup)))
 
@@ -291,7 +332,7 @@ def main() -> None:
               f"| randomize={randomize}", flush=True)
         model.learn(total_timesteps=total_steps, callback=CallbackList(callback_list),
                     log_interval=int(training["log_interval"]), tb_log_name="sac")
-        model.save(str(run_directory / "policy_final"))
+        save_policy("final")
         if not (run_directory / "policy_best.zip").exists():
             shutil.copyfile(run_directory / "policy_final.zip", run_directory / "policy_best.zip")
         (outputs_directory() / "latest_run.txt").write_text(run_name, encoding="utf-8")

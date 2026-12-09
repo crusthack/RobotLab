@@ -408,6 +408,8 @@ class PickPlaceEnv(gym.Env):
         self._last_student_stack = history.reset(student) if reset else history.push(student)
         if self.observation_mode == "student":
             return self._last_student_stack
+        if self.observation_mode == "asymmetric":     # [학생 이력 | 특권]: 끝의 45개가 선생 관측과 같다
+            return np.concatenate((self._last_student_stack, self.privileged_observation())).astype(np.float32)
         return self.teacher_observation(student)
 
     def last_observations(self) -> dict[str, np.ndarray]:

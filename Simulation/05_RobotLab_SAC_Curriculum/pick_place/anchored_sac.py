@@ -29,9 +29,10 @@ class AnchoredSAC(SAC):
         self.anchor_actor = None
         super().__init__(*args, **kwargs)
 
-    def set_anchor(self) -> None:
-        """Freeze a copy of the current actor as the BC target (call after loading the distilled weights)."""
-        self.anchor_actor = copy.deepcopy(self.actor)
+    def set_anchor(self, actor=None) -> None:
+        """Freeze the BC target: a copy of the current actor (call after loading the distilled weights),
+        or the given actor-like module (asymmetric: 선생 actor, asymmetric.teacher_anchor)."""
+        self.anchor_actor = copy.deepcopy(self.actor) if actor is None else actor
         self.anchor_actor.set_training_mode(False)
         for parameter in self.anchor_actor.parameters():
             parameter.requires_grad_(False)
