@@ -1,5 +1,7 @@
 # yolo — 탑 카메라 큐브 인식 (실물)
 
+팔 정책과 카메라를 함께 실행하는 순서는 [ONESHOT](../ONESHOT.md)에 있다. 이 문서는 큐브 검출·좌표 변환과 작업판 보정을 설명한다.
+
 탑 카메라 영상에서 **7주차 YOLO Pose 검출기(`week07_vision_control`)**로 큐브(`cube1`)의 Box를 찾고,
 프로젝트 층(`cube_vision`)이 보정한 homography와 Box 안 색상 분할로 **로봇 base_link 기준 큐브 중심 xy와 yaw**를
 계산한다. 이 출력은 시뮬레이션 perception의 `CubeDetection`(xy, yaw, 촬영 시각)과 같은 의미라서
@@ -100,7 +102,7 @@ yaw 0°·30°·45°로 놓고 **위치 오차와 yaw 오차**를 기록한다.
 - 윤곽이 큐브를 다 덮지 않거나 배경이 섞이면 `cube_pose.yaml`의 `segmentation.hsv_ranges`를 조정한다
   (OpenCV HSV: H 0~179). 다른 색 큐브를 쓰면 `target_class`와 함께 바꾼다.
 - 시뮬레이션은 위치 노이즈 2 mm, 고정 편향 1.5 mm, yaw 노이즈 약 3°, 검출 실패 5%, 지연 0.1 s를 가정한다
-  (`Simulation/05_RobotLab_SAC_Curriculum/config.yaml`의 `perception`). 실물 오차가 이보다 크면
+  (`Simulation/01_RobotLab_SAC_Curriculum/config.yaml`의 `perception`). 실물 오차가 이보다 크면
   시뮬레이션 값을 실측에 맞춰 올리고 정책을 다시 학습한다.
 
 ### 5. ROS 2

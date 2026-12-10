@@ -1,1 +1,0 @@
-/home/wen/RobotLab/yolo/week07_vision_control/launch/object_detection.launch.py
