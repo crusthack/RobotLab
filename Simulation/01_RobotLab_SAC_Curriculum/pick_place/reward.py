@@ -50,6 +50,14 @@ potential (05 기본값)
       작업면에 눌렀다. 실물 서보·작업면에 무리가 가는 동작이라 '누름' 벌점을 더했다: 큐브-작업면 법선력 중 무게를
       넘는 부분과 로봇-작업면 법선력을 합쳐, 여유(press_free_n)를 넘는 10 N마다 press를 주고 press_cap에서 자른다.
       파지 시도 자체를 벌주지 않도록 상한을 시간 비용의 5배로 두었다 (teacher_s13에서 -0.2/step은 도망을 낳았다).
+
+    teacher_s13_v4_long 이후 바꾼 점 (2026-12-12, 이 보상으로 학습한 선생은 아직 없음):
+    - v4_long 선생은 쥔 직후 밑면 5 mm에서 이미 목표 쪽으로 움직였다(대각선 들기). 잡기가 정확해 끌기 판정
+      (운반 전 15 mm 아래 수평 30 mm)에 거의 걸리지 않았지만, 같은 동작을 따라 한 학생은 잡기가 덜 정확하고 jaw를
+      닫는 동안 큐브가 5–11 mm 밀려 이 판정에 걸렸다 (실험 기록 14절). '쥐었고 운반 인정 전이고 밑면이
+      carry_height_m 아래'인 동안 grasp point의 수평 이동 1 mm마다 low_move를 준다. 수직으로 먼저 15 mm까지 드는 데
+      드는 시간(약 3 step)보다 대각선 들기의 벌점(수평 20 mm면 -0.2)이 커서, 선생이 먼저 수직으로 들도록 한다.
+      쥐기 전 접근과 운반 인정 뒤는 벌주지 않는다.
 """
 
 from __future__ import annotations
@@ -92,6 +100,7 @@ POTENTIAL = {
     "press_free_n": 2.0,        # 이 힘까지는 벌점 없음 (가볍게 닿기·내려놓기 충격)
     "press_cap": -0.10,         # step당 하한 (약 50 N 이상)
     "ik_rejected": -0.05,
+    "low_move": -0.01,          # 쥐었고 운반 인정 전, 밑면 carry_height_m 아래에서 grasp point 수평 이동 1 mm당
     "action_change": -0.01,     # |a_t - a_{t-1}|^2: 실물 서보에 부담이 적은 매끄러운 행동
 }
 
@@ -132,6 +141,15 @@ def press_penalty(step: dict) -> float:
     return max(k["press"] * excess / 10.0, k["press_cap"])
 
 
+def low_move_penalty(step: dict) -> float:
+    """쥐었고 운반 인정 전이며 밑면이 carry_height_m 아래일 때 grasp point 수평 이동에 대한 벌점 (<= 0)."""
+    k, judge = POTENTIAL, step["judge"]
+    if not judge["grasped"] or judge["carried"] or judge["bottom_height"] >= k["carry_height_m"]:
+        return 0.0
+    moved_mm = 1000.0 * _distance(step["before"]["grasp_xyz"][:2], step["after"]["grasp_xyz"][:2])
+    return k["low_move"] * moved_mm
+
+
 class PotentialReward:
     def __init__(self, gamma: float, hold_time_s: float = 2.0) -> None:
         self.gamma = float(gamma)
@@ -152,6 +170,7 @@ class PotentialReward:
             "time": k["time"],
             "floor_contact": k["floor_contact"] * float(step["robot_floor_contact"]),
             "press": press_penalty(step),
+            "low_move": low_move_penalty(step),
             "ik_rejected": k["ik_rejected"] * float(step["ik_rejected"]),
             "action_change": k["action_change"] * float(change @ change),
         }

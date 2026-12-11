@@ -351,3 +351,18 @@ def test_resume_run_directory_and_curriculum_stage(tmp_path):
     assert curriculum_frontier_at(log, 50000) == "place"
     assert curriculum_frontier_at(log, 689360) == "close"
     assert curriculum_frontier_at(log, 2000000) == "close"
+
+
+def test_low_move_penalty_only_while_grasped_low_and_not_carried():
+    from pick_place.reward import low_move_penalty
+    def step(dx_mm, dz_mm=0.0, **judge):
+        before = np.array([0.30, 0.0, 0.03])
+        after = before + np.array([dx_mm, 0.0, dz_mm]) / 1000.0
+        return {"before": {"grasp_xyz": before}, "after": {"grasp_xyz": after}, "judge": _judge(**judge)}
+    low = dict(grasped=True, lifted=True, bottom_height=0.008)
+    assert low_move_penalty(step(10.0, **low)) == pytest.approx(10 * POTENTIAL["low_move"])
+    assert low_move_penalty(step(0.0, dz_mm=6.0, **low)) == 0.0                     # 수직으로 들기는 벌점 없음
+    assert low_move_penalty(step(10.0, bottom_height=0.0)) == 0.0                   # 쥐기 전 접근
+    assert low_move_penalty(step(10.0, grasped=True, lifted=True, bottom_height=0.02)) == 0.0   # 15 mm 위
+    assert low_move_penalty(step(10.0, grasped=True, lifted=True, carried=True, bottom_height=0.008)) == 0.0
+    assert 20 * POTENTIAL["low_move"] < 3 * POTENTIAL["time"]     # 대각선 20 mm 벌점 > 수직으로 먼저 드는 시간 비용
