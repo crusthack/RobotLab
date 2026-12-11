@@ -412,6 +412,10 @@ class PickPlaceEnv(gym.Env):
             return np.concatenate((self._last_student_stack, self.privileged_observation())).astype(np.float32)
         return self.teacher_observation(student)
 
+    def judge_state(self):
+        """현재(마지막 step 이후) 판정 상태 JudgeResult. DAgger가 구간별 가중치를 정할 때 쓴다."""
+        return self._judge_result
+
     def last_observations(self) -> dict[str, np.ndarray]:
         """Both views of the most recent observation (DAgger: student acts, teacher labels).
 

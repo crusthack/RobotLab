@@ -148,6 +148,8 @@ time python -m pick_place.distill --teacher outputs/teacher_s13/policy_best.zip 
 cat outputs/distill_s13/history.csv   # 회차별 선생 비율, 표본 수, 학생 검증 성공률
 ```
 
+라운드당 업데이트 수(`--updates`), 망 크기(`--net-arch 512 512 512`), 쥔 뒤 운반 인정 전 상태의 손실 가중치(`--lift-weight 4`), 업데이트 장치(`--device cuda`)를 바꿀 수 있다. 기본값이면 config 그대로다. `teacher_s13_v4_long`으로 비교했을 때 셋 다 기본 설정(16라운드)보다 낫지 않았다([실험 기록 14절](../../Doc/01_RobotLab_SAC_Curriculum/experiment_notes.md)).
+
 ### 4. 비대칭 SAC로 학생 개선
 
 ```bash
