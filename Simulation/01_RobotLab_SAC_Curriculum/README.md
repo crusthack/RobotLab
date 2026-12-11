@@ -126,6 +126,8 @@ python -m pytest -q  # 환경·보상·커리큘럼 계약 테스트 (약 20초)
 
 ### 2. 교사 정책 학습
 
+> **새 보상(`low_move`)으로 선생부터 학생까지 다시 만들 때는 [`선생_재학습.md`](선생_재학습.md)를 따른다.** `tools/retrain_teacher_student.sh` 하나가 선생(350만 스텝) → 증류 → 비대칭 SAC → 평가·끌기 지표를 이어서 돌린다.
+
 ```bash
 time python -m pick_place.train --role teacher --run-name teacher_s13  # 기본 200만 스텝, 환경 8개
 tail outputs/teacher_s13/curriculum.csv          # 단계가 열린 시점과 단계별 성공률
