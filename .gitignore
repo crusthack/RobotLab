@@ -44,3 +44,9 @@ yolo/log/
 # Repository documentation includes selected evaluation videos and reports.
 !Doc/**/*.mp4
 !Doc/**/*.pdf
+
+# ---------------------------------------------------------------- 현장 기록 (05 field/session.sh)
+# 텍스트 로그는 커밋해도 되지만 bag은 용량이 커서 제외한다. current는 마지막 세션을 가리키는 링크.
+field_logs/*/bags/
+field_logs/current
+robot_params.yaml.bak

@@ -93,16 +93,23 @@ python3 yolo_finetune.py --name week7_pose   # 학습 종료 시 best.pt와 클�
 
 ### 3. 보정 (카메라를 고정한 뒤 한 번, 카메라를 움직이면 다시)
 
-`cube_pose.yaml`의 `calibration.points_m`을 작업판에 실제로 표시한 위치(base_link, m)로 바꾼 뒤:
+자로 잴 것은 없다. 보정점은 작업판 체커보드(600×600 mm, 한 칸 60 mm)의 **칸 꼭짓점**이다. 빨간 점이 base_link
+(270, 0) mm이고, 시작 범위 모서리 (270, ±60)·(330, ±60)과 목표 중심 (390, 0)이 모두 칸 꼭짓점이다
+(`cube_pose.yaml`의 `board`, `calibration.points_cells`).
 
 ```bash
 python3 cube_calibrate.py
 ```
 
-점마다 `cube1` 중심을 표시 위에 놓고 **변을 base_link x축에 나란히(yaw 0)** 둔 뒤 Space를 누르면 YOLO Box 중심을
-`calibration.frames`(15) 프레임 모아 중앙값을 대응점으로 쓴다. 끝나면 점별 오차, 분할한 윤곽 크기(약 25 mm),
-yaw(약 0°), RMS가 출력되고 `cube_vision/config/top_camera_calibration.yaml`에 저장된다.
-RMS는 보정에 쓴 표시점의 위치 잔차다. 코드가 3 mm 초과 경고를 출력해도 파일은 저장된다. RMS가 3 mm를 넘으면 큐브를 표시 중심에 정확히 놓았는지, 카메라가 흔들리지 않았는지 확인한다.
+- 터미널이 점마다 "큐브 중심을 빨간 점 앞으로 1칸, 왼쪽 1칸 꼭짓점에 놓고…"처럼 안내한다. 앞 = 로봇에서 멀어지는 쪽,
+  왼쪽 = 로봇 뒤에서 앞을 볼 때 왼쪽이다. 큐브 중심을 네 칸이 만나는 점 위에 놓고 **변을 칸 선에 나란히**(yaw 0)
+  둔 뒤 Space를 누른다. YOLO Box 중심을 `calibration.frames`(15) 프레임 모아 중앙값을 대응점으로 쓴다.
+- 4점을 기록한 뒤부터는 다음 꼭짓점의 예상 위치를 화면에 노란 원으로 그린다.
+- 이미 기록한 점과 픽셀이 거의 같으면(큐브를 옮기지 않음), 또는 예상 위치에서 20 mm 넘게 벗어나면(다른 꼭짓점)
+  받지 않는다. 확실하면 F로 검사 없이 받는다.
+- 끝나면 점별 오차, 분할한 윤곽 크기(약 25 mm), yaw(약 0°), RMS가 출력된다. RMS가 3 mm 이하일 때만
+  `cube_vision/config/top_camera_calibration.yaml`에 저장한다(`--force`로 강제 저장). 넘으면 `<- check` 점을
+  확인하고 다시 실행한다.
 
 ### 4. 확인
 
@@ -110,8 +117,8 @@ RMS는 보정에 쓴 표시점의 위치 잔차다. 코드가 3 mm 초과 경고
 python3 cube_calibrate.py --check
 ```
 
-분할 윤곽, `base=(…)mm yaw=… mask=…`가 화면과 터미널에 나온다. 큐브를 표시한 위치(특히 시작 범위 모서리)에
-yaw 0°·30°·45°로 놓고 **위치 오차와 yaw 오차**를 기록한다.
+분할 윤곽, `base=(…)mm yaw=… mask=…`와 가장 가까운 칸 꼭짓점과의 차이(`corner red dot + 1 fwd: dx … dy … mm`)가
+화면과 터미널에 나온다. 큐브를 칸 꼭짓점(특히 시작 범위 모서리)에 yaw 0°·30°·45°로 놓고 **dx, dy와 yaw 오차**를 기록한다.
 
 - 윤곽이 큐브를 다 덮지 않거나 배경이 섞이면 `cube_pose.yaml`의 `segmentation.hsv_ranges`를 조정한다
   (OpenCV HSV: H 0~179). 다른 색 큐브를 쓰면 `target_class`와 함께 바꾼다.

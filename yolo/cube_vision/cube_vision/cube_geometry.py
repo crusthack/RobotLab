@@ -94,6 +94,12 @@ class BoardCalibration:
         homogeneous = np.hstack([pixels, np.ones((len(pixels), 1))]) @ self.homography.T
         return homogeneous[:, :2] / homogeneous[:, 2:3]
 
+    def to_pixels(self, board_xy: np.ndarray) -> np.ndarray:
+        """base_link xy -> pixel (homography 역변환). 보정 중 다음 놓을 위치를 화면에 표시할 때 쓴다."""
+        board_xy = np.asarray(board_xy, dtype=np.float64).reshape(-1, 2)
+        homogeneous = np.hstack([board_xy, np.ones((len(board_xy), 1))]) @ np.linalg.inv(self.homography).T
+        return homogeneous[:, :2] / homogeneous[:, 2:3]
+
     def save(self, path: Path) -> None:
         data = {
             "description": "top camera pixel (YOLO box center) -> base_link xy (m) of the cube center",
@@ -147,6 +153,69 @@ def fit_calibration(pixels: np.ndarray, board_xy: np.ndarray, image_size: tuple[
 
 def calibration_residuals(calibration: BoardCalibration) -> np.ndarray:
     return np.linalg.norm(calibration.to_board(calibration.pixels) - calibration.board_xy, axis=1)
+
+
+# ------------------------------------------------------------------ 작업판 체커보드 (보정점을 mm 대신 칸으로)
+@dataclass(frozen=True)
+class BoardGrid:
+    """작업판 체커보드: 한 칸 square_m, 빨간 점(칸 꼭짓점)이 base_link origin_xy_m.
+
+    forward = 로봇에서 멀어지는 쪽(+x) 칸 수, left = 로봇 뒤에서 앞을 볼 때 왼쪽(+y) 칸 수 (음수면 오른쪽).
+    """
+    square_m: float = 0.060
+    origin_xy_m: tuple = (0.270, 0.0)
+
+    def corner_xy(self, forward: int, left: int) -> np.ndarray:
+        return np.asarray(self.origin_xy_m, dtype=np.float64) + self.square_m * np.array([forward, left], dtype=np.float64)
+
+    @staticmethod
+    def describe(forward: int, left: int, korean: bool = False) -> str:
+        if korean:
+            parts = [f"앞으로 {forward}칸" if forward > 0 else f"뒤로 {-forward}칸" if forward < 0 else "",
+                     f"왼쪽 {left}칸" if left > 0 else f"오른쪽 {-left}칸" if left < 0 else ""]
+            parts = [p for p in parts if p]
+            return "빨간 점 " + (", ".join(parts) + " 꼭짓점" if parts else "자리")
+        parts = [f"{abs(forward)} {'fwd' if forward > 0 else 'back'}" if forward else "",
+                 f"{abs(left)} {'left' if left > 0 else 'right'}" if left else ""]
+        parts = [p for p in parts if p]
+        return "red dot" + (" + " + ", ".join(parts) if parts else "")
+
+
+def board_grid(settings: CubePoseSettings) -> BoardGrid:
+    board = settings.data.get("board", {})
+    return BoardGrid(float(board.get("square_m", 0.060)), tuple(float(v) for v in board.get("origin_xy_m", (0.270, 0.0))))
+
+
+def calibration_targets(settings: CubePoseSettings) -> list[tuple[np.ndarray, str, str]]:
+    """보정점 [(base_link xy, 화면 설명, 터미널 설명)]. calibration.points_cells(칸) 또는 points_m(m)."""
+    calibration = settings.data["calibration"]
+    if "points_cells" in calibration:
+        grid = board_grid(settings)
+        return [(grid.corner_xy(int(f), int(l)), grid.describe(int(f), int(l)), grid.describe(int(f), int(l), True))
+                for f, l in calibration["points_cells"]]
+    return [(np.asarray(p, dtype=np.float64), f"({p[0]*1000:.0f}, {p[1]*1000:.0f}) mm",
+             f"base ({p[0]*1000:.0f}, {p[1]*1000:.0f}) mm") for p in calibration["points_m"]]
+
+
+MIN_POINT_SEPARATION_PX = 12.0     # 다른 보정점인데 Box 중심이 이보다 가까우면 큐브를 옮기지 않은 것 (한 칸 ≈ 35 px)
+
+
+def placement_problem(pixels: list, board_xy: list, pixel, target_xy, image_size, max_error_m: float) -> Optional[str]:
+    """새 대응점이 의심스러우면 이유를, 괜찮으면 None을 돌려준다.
+
+    - 이미 기록한 점과 픽셀이 거의 같다: 큐브를 옮기지 않았다.
+    - 4점 이상 기록했으면 지금까지의 보정으로 새 점의 위치를 예측해, max_error_m보다 멀면 다른 꼭짓점에 놓은 것이다.
+    """
+    pixel = np.asarray(pixel, dtype=np.float64)
+    for previous in pixels:
+        if np.linalg.norm(pixel - np.asarray(previous)) < MIN_POINT_SEPARATION_PX:
+            return "same pixel as an earlier point: cube not moved?"
+    if len(pixels) >= 4:
+        predicted = fit_calibration(np.asarray(pixels), np.asarray(board_xy), image_size).to_board(pixel)[0]
+        error = float(np.linalg.norm(predicted - np.asarray(target_xy)))
+        if error > max_error_m:
+            return f"{error*1000:.0f} mm away from the expected corner: wrong corner?"
+    return None
 
 
 # ------------------------------------------------------------------ segmentation and pose

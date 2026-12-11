@@ -25,7 +25,8 @@ def test_wrist_roll_moves_only_when_the_policy_asks(env):
         env.step(np.zeros(5))
     assert env.controller.roll_target == pytest.approx(roll)
     env.step(np.array([0.0, 0.0, 0.0, 1.0, -1.0]))
-    assert env.controller.roll_target == pytest.approx(roll + env.controller.cfg.roll_action_scale_rad)
+    step = min(env.controller.cfg.roll_action_scale_rad, env.controller.max_step_rad[WRIST_ROLL])   # 속도 제한 안에서
+    assert env.controller.roll_target == pytest.approx(roll + step)
 
 
 def test_gripper_closes_only_on_policy_command(env):
@@ -333,3 +334,20 @@ def test_history_one_is_the_original_student_observation():
     a, _ = plain.reset(seed=2)
     b, _ = single.reset(seed=2)
     assert np.array_equal(a, b)
+
+
+# ------------------------------------------------------------- 이어 학습 (train.py --resume)
+def test_resume_run_directory_and_curriculum_stage(tmp_path):
+    from pick_place.train import curriculum_frontier_at, resume_run_directory
+    run = tmp_path / "teacher_x"
+    assert resume_run_directory(run / "policy_final.zip") == run
+    assert resume_run_directory(run / "checkpoints" / "sac_teacher_50000_steps.zip") == run
+    log = run / "curriculum.csv"
+    run.mkdir()
+    log.write_text("timesteps,event,frontier,probabilities,success_rates\n"
+                   "0,start,release,{},{}\n37576,advance,place,{},{}\n689360,advance,close,{},{}\n",
+                   encoding="utf-8")
+    assert curriculum_frontier_at(log, 0) == "release"
+    assert curriculum_frontier_at(log, 50000) == "place"
+    assert curriculum_frontier_at(log, 689360) == "close"
+    assert curriculum_frontier_at(log, 2000000) == "close"

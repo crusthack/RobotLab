@@ -82,6 +82,7 @@ POTENTIAL = {
     "placed": 1.60,             # 목표 안에 해제·정지
     "hold": 0.20,               # 유지 시간 2초까지 비례
     "lift_target_m": 0.03,
+    "carry_height_m": 0.015,    # config task.judge.carry_height_m과 같음: 운반 전 목표 접근 점수는 이 높이에 비례
     "success": 50.0,
     "failure": -10.0,
     "time": -0.02,              # step당 (600 step이면 -12): 빨리 끝내도록
@@ -109,7 +110,10 @@ def potential(step: dict, hold_time_s: float = 2.0) -> tuple[float, str]:
     if judge["grasped"]:
         h = float(np.clip(judge["bottom_height"] / k["lift_target_m"], 0.0, 1.0))
         height = (1.0 + (1.0 - h)) if judge["carried"] else h
-        values["grasp"] = k["grasp"] + k["goal"] * (1.0 - np.tanh(10.0 * goal_distance)) + k["height"] * height
+        # 운반 전에는 목표 접근 점수를 밑면 높이(carry_height_m까지)에 비례해 준다: 끌어서는 목표 쪽 점수가 오르지 않음
+        clearance = 1.0 if judge["carried"] else float(np.clip(judge["bottom_height"] / k["carry_height_m"], 0.0, 1.0))
+        values["grasp"] = (k["grasp"] + k["goal"] * clearance * (1.0 - np.tanh(10.0 * goal_distance))
+                           + k["height"] * height)
     on_surface = judge["bottom_height"] <= 0.002
     if judge["carried"] and judge["in_goal"] and on_surface and not judge["grasped"]:
         values["releasing"] = k["releasing"]

@@ -18,7 +18,7 @@ sys.path.insert(0, str(ROOT / "week07_vision_control"))
 sys.path.insert(0, str(ROOT / "cube_vision"))
 
 from cube_vision.cube_geometry import (  # noqa: E402
-    BoardCalibration, draw_cube_pose, estimate_cube_pose, fit_calibration, load_calibration, load_pose_settings,
+    BoardCalibration, BoardGrid, calibration_targets, placement_problem, draw_cube_pose, estimate_cube_pose, fit_calibration, load_calibration, load_pose_settings,
     segment_cube, wrap_quarter,
 )
 from week07_vision_control.vision_common import load_config  # noqa: E402
@@ -102,6 +102,40 @@ def test_fit_calibration_recovers_homography(tmp_path, calibration):
     with pytest.raises(ValueError):
         BoardCalibration.load(tmp_path / "calib.yaml", (1280, 720))
     assert load_calibration(tmp_path / "missing.yaml", (640, 480)) is None
+
+
+def test_to_pixels_inverts_to_board(calibration):
+    probe = np.array([[0.31, 0.02], [0.40, -0.03]])
+    np.testing.assert_allclose(calibration.to_pixels(probe), to_pixels(probe), atol=1e-3)
+
+
+# ------------------------------------------------------------------ 칸 꼭짓점 보정점
+def test_grid_corners_cover_start_range_and_goal(settings):
+    targets = calibration_targets(settings)
+    xy = np.stack([t[0] for t in targets])
+    assert len(targets) == 9
+    np.testing.assert_allclose(sorted(set(np.round(xy[:, 0], 6))), [0.27, 0.33, 0.39])
+    np.testing.assert_allclose(sorted(set(np.round(xy[:, 1], 6))), [-0.06, 0.0, 0.06])
+    assert all(t[1].isascii() for t in targets)            # OpenCV 화면 글자는 ASCII만 그려진다
+
+
+def test_grid_description():
+    grid = BoardGrid()
+    np.testing.assert_allclose(grid.corner_xy(2, 0), [0.39, 0.0])          # 목표 중심
+    assert grid.describe(1, -1) == "red dot + 1 fwd, 1 right"
+    assert grid.describe(0, 0) == "red dot"
+    assert grid.describe(2, 1, korean=True) == "빨간 점 앞으로 2칸, 왼쪽 1칸 꼭짓점"
+
+
+def test_placement_problem_catches_unmoved_cube_and_wrong_corner():
+    corners = [BoardGrid().corner_xy(f, l) for f, l in ((0, 1), (0, -1), (2, -1), (2, 1))]
+    pixels = [to_pixels(c)[0] for c in corners]
+    assert "not moved" in placement_problem(pixels[:1], corners[:1], pixels[0] + 2, corners[1], (640, 480), 0.02)
+    target = BoardGrid().corner_xy(1, 0)
+    assert placement_problem(pixels, corners, to_pixels(target)[0], target, (640, 480), 0.02) is None
+    wrong = BoardGrid().corner_xy(1, 1)                                    # 한 칸 옆에 놓음
+    assert "wrong corner" in placement_problem(pixels, corners, to_pixels(wrong)[0], target, (640, 480), 0.02)
+
 
 
 # ------------------------------------------------------------------ pose from a week7 detection

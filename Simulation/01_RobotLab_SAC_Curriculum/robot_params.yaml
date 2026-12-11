@@ -5,13 +5,12 @@
     # week6 joints.yaml의 이름이 05 모델 이름·순서와 같다.
     joint_names: [shoulder_pan, shoulder_lift, elbow_flex, wrist_flex, wrist_roll, gripper]
     joint_signs: [1.0, 1.0, 1.0, 1.0, 1.0, 1.0]      # q_sim = sign × q_real + offset  (4.4절에서 확인)
-    # 팔 관절 영점은 week6와 같다(0). 그리퍼: 실물은 25 mm 큐브를 +0.219 rad에서 쥐고(시뮬레이션 −0.097),
-    # 영점 0이면 닫기 목표(sim −0.10)가 접촉보다 0.32 rad 더 조여 STS3215 과부하가 난다 (2026-12-09 측정).
-    # −0.27: sim −0.10 → 실물 +0.17 (접촉보다 0.05 rad), sim 0.60(열림) → 실물 0.87.
-    joint_offsets: [0.0, 0.0, 0.0, 0.0, 0.0, -0.27]
+    # 팔 관절 영점(앞 5개)은 python -m pick_place.zero_calibrate(칸 꼭짓점 터치, 실물_실습안내 4.5)가 이 줄을 고친다.
+    # 그리퍼 영점(마지막)은 아직 측정하지 않은 기본값 0이다. 실물 그리퍼가 시뮬레이션보다 열린 각도에서 큐브에 닿으면
+    # 닫기 목표(sim −0.10)가 접촉보다 더 조여 STS3215 과부하가 날 수 있다: 측정해 정하기 전에는 정책을 실제 구동하지 않는다.
+    joint_offsets: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
     # pick_place.arm_driver_load가 그리퍼 Present Load 원시값(0.1% 단위, ±1000)을 effort로 보낸다.
     gripper_load_source: effort
-    # 4.6절 실측 (2026-12-09): 큐브를 쥐면 effort +192, 열린 빈 그리퍼 −36 (STS 원시값).
-    # 실물은 닫는 방향 부하가 +, 시뮬레이션은 −라서 음수. 쥠 +1.92 N·m (기준 1.0 초과), 빈 그리퍼 −0.36 N·m.
-    gripper_load_scale: -0.01
+    # effort 단위 → N·m. 기본값 1.0은 측정 전 값이다 (실습안내 4.6에서 큐브를 쥔 값이 1–3 N·m가 되도록 정한다).
+    gripper_load_scale: 1.0
     target_message: joint_state                      # week6 드라이버는 /joint_targets JointState(name+position)

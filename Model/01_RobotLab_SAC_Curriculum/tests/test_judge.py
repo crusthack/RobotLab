@@ -139,3 +139,65 @@ def test_goal_exit_and_timeout_are_independent(judge):
     outside = judge.update(snapshot(judge, 30, (.55, 0)))
     assert outside.reason == Reason.CUBE_OUT_OF_WORKSPACE
     assert outside.first_goal_exit_s is None
+
+
+# ------------------------------------------------------------- 끌기·낮은 운반 (2026-12-10)
+def carry_path(judge, bottom, *, start=(0.30, 0.0), goal=(0.39, 0.0), steps=20, t=0.0):
+    """시작점에서 쥔 뒤 높이 bottom으로 목표까지 직선 운반. 마지막 결과와 시각을 반환."""
+    result = judge.update(snapshot(judge, t, start, pinched=True)); t += DT
+    for k in range(1, steps + 1):
+        xy = np.asarray(start) + (np.asarray(goal) - np.asarray(start)) * k / steps
+        result = judge.update(snapshot(judge, t, xy, bottom=bottom, pinched=True)); t += DT
+        if result.failure:
+            break
+    return result, t
+
+
+def test_dragging_cube_to_goal_fails(judge):
+    result, _ = carry_path(judge, bottom=0.0)
+    assert result.failure and result.reason == Reason.CUBE_DRAGGED
+    assert not result.carried and result.low_travel_mm > 1000 * judge.cfg.max_low_travel
+
+
+def test_carrying_just_above_lift_height_fails(judge):
+    result, _ = carry_path(judge, bottom=0.008)            # 들어 올림(5 mm)은 넘지만 운반 높이(15 mm) 미만
+    assert result.lifted and result.failure and result.reason == Reason.CUBE_DRAGGED
+
+
+def test_pushing_cube_without_grasp_counts_as_dragging(judge):
+    t = 0.0
+    for k in range(20):
+        result = judge.update(snapshot(judge, t, (0.30 + 0.005 * k, 0.0), contact=True)); t += DT
+    assert result.reason == Reason.CUBE_DRAGGED
+
+
+def test_small_nudge_during_grasp_is_allowed(judge):
+    t = 0.0
+    for k in range(5):                                     # 닫는 동안 10 mm 밀림
+        judge.update(snapshot(judge, t, (0.30 + 0.002 * k, 0.0), contact=True)); t += DT
+    result, _ = carry_path(judge, bottom=0.02, start=(0.308, 0.0), t=t)
+    assert not result.failure and result.carried and result.low_travel_mm < 1000 * judge.cfg.max_low_travel
+
+
+def test_carried_needs_carry_height_over_goal(judge):
+    t = 0.0
+    judge.update(snapshot(judge, t, (0.30, 0.0), pinched=True)); t += DT
+    judge.update(snapshot(judge, t, (0.30, 0.0), bottom=0.03, pinched=True)); t += DT
+    judge.update(snapshot(judge, t, (0.39, 0.03), bottom=0.03, pinched=True)); t += DT  # 목표 옆까지 높이 운반
+    low = judge.update(snapshot(judge, t, (0.39, 0.02), bottom=0.010, pinched=True)); t += DT  # 목표 위, 10 mm
+    assert low.lifted and not low.carried and not low.failure
+    high = judge.update(snapshot(judge, t, (0.39, 0.02), bottom=0.016, pinched=True))
+    assert high.carried
+
+
+def test_travel_after_carried_is_not_counted(judge):
+    result, t = carry_path(judge, bottom=0.02)
+    assert result.carried
+    for k in range(20):                                    # 목표 안에서 내려놓으며 미끄러짐
+        result = judge.update(snapshot(judge, t, (0.39 + 0.001 * (k % 3), 0.0), pinched=True)); t += DT
+    assert not result.failure
+
+
+def test_reward_carry_height_matches_judge(judge):
+    from pick_place.reward import POTENTIAL
+    assert POTENTIAL["carry_height_m"] == judge.cfg.carry_height

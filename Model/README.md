@@ -4,7 +4,7 @@
 
 | 번호 | 실습 안내 | ONESHOT에서 준비하는 정책 |
 |---|---|---|
-| 01 | [SAC Curriculum 학생](01_RobotLab_SAC_Curriculum/README.md) | `policies/asym_s13_v1_policy_best.zip` |
+| 01 | [SAC Curriculum 학생](01_RobotLab_SAC_Curriculum/README.md) | `policies/asym_s13_v2_speed_policy_final.zip` |
 | 02 | [SAC Release 12 mm](02_RobotLab_SAC_Release/README.md) | `policies/policy_z12_router90.zip` |
 
 02의 표에 표시된 경로는 배포 준비를 마친 후의 위치다. 저장소 원본에서는 `candidates/z12/` 아래에 있다. 실습 폴더에는 ONESHOT 1절에 따라 `config/`, `models/`, `policies/`를 함께 복사한다.

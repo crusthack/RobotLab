@@ -6,12 +6,33 @@
 
 | 정책 | 관측 | 시드 0~9 | 시드 0~99 | 영상 |
 |---|---|---:|---:|---|
-| 선생 `teacher_s13_v3` (policy_final) | 특권 (실제 큐브 상태, 접촉) | **10/10** | 96/100 | `simulation_teacher.mp4` |
-| 학생 `asym_s13_v1` (policy_best) | 실물과 같음 (카메라 추정, 서보 값, 최근 4스텝) | **7/10** | 74/100 | `simulation_student.mp4` |
+| **선생 `teacher_s13_v4_long` (policy_final), 끌기 판정·드라이버 속도 제한** | 특권 (실제 큐브 상태, 접촉) | | **97/100** | |
+| 선생 `teacher_s13_v3` (policy_final), 이전 판정 | 위와 같음 | **10/10** | 96/100 | `simulation_teacher.mp4` |
+| 학생 `asym_s13_v2_speed` (policy_final), 드라이버 속도 제한 | 실물과 같음 (카메라 추정, 서보 값, 최근 4스텝) | **8/10** | 82/100 | `simulation_student.mp4` |
+| 학생 `asym_s13_v1` (policy_best), 제한 없음 | 위와 같음 | 7/10 | 74/100 | (이전 영상, 커밋 이력) |
 
-학생은 시드 100~299에서도 150/200으로, 합계 300회 중 224회(74.7%) 성공했다.
+학생 v2는 시드 100~299에서도 166/200으로, 합계 300회 중 248회(82.7%) 성공했다. 선생 영상과 선생 결과는 속도 제한을 넣기 전 기록이다(선생은 속도 제한 아래 89/100).
 
-실물에 올릴 수 있는 것은 **학생**뿐이다. 선생은 시뮬레이션에서만 얻을 수 있는 정보를 보므로 증류의 정답과 critic 초기값 제공용이다. 실물 시연에는 `asym_s13_v1` policy_best를 쓴다.
+실물에 올릴 수 있는 것은 **학생**뿐이다. 선생은 시뮬레이션에서만 얻을 수 있는 정보를 보므로 증류의 정답과 critic 초기값 제공용이다. 실물 시연에는 `asym_s13_v2_speed` policy_final을 쓴다(아래).
+
+### 끌기 판정과 새 선생 (2026-12-11)
+
+v3 선생은 큐브를 쥔 뒤 이동 거리의 절반가량을 작업면에 붙여 끌다가 목표 위에서만 5 mm를 넘겨 성공했다. 판정을 바꿔 목표 위에서 밑면 15 mm 이상이어야 운반으로 인정하고, 운반 전에 로봇이 닿은 채 15 mm 아래에서 큐브가 30 mm 넘게 움직이면 실패(`cube_dragged`)로 했다. 같은 설정으로 350만 스텝 학습한 `teacher_s13_v4_long` final은 속도 제한 아래 시드 0–99에서 97/100이고, 끈 거리 중앙값은 53 → 3 mm, 쥔 동안 최고 높이 중앙값은 7 → 36 mm다. v3와 지금 학생들은 새 판정에서 모두 끌기로 실패하므로, 학생은 이 선생으로 다시 만들어야 한다. 자세한 내용은 [실험 기록 12절](experiment_notes.md#12-끌기-판정과-선생-teacher_s13_v4_long-2026-12-1011).
+
+### 실물 드라이버 속도 제한 (2026-12-10)
+
+실물 시험에서 수업 드라이버가 관절 목표를 초당 shoulder_lift·elbow_flex 1.0, wrist_flex 1.5, wrist_roll·gripper 2.0 rad로 제한한다는 것을 확인했다(shoulder_pan은 1.0으로 둠). 시뮬레이션 컨트롤러에 같은 제한을 넣었다(`config.yaml` `control.max_joint_speed_rad_s`). 실물 실행도 같은 코드를 쓰므로, 정책 목표가 드라이버 한도를 넘지 않는다. 그 제한 아래에서 `asym_s13_v1` best를 출발점으로 비대칭 SAC를 100만 스텝 더 학습했다(`asym_s13_v2_speed`, 3h49m).
+
+| 정책 (속도 제한 적용) | 시드 0~99 | 시드 100~299 | 합계 | 성공 시간 중앙값 |
+|---|---:|---:|---:|---:|
+| 선생 `teacher_s13_v3` final | 89/100 | | | 4.9 s |
+| 학생 `asym_s13_v1` best (제한 없이 학습) | 72/100 | 103/200 | 175/300 (58%) | 6.5 s |
+| 학생 `asym_s13_v2_speed` best (60만 스텝, 검증 90%) | 76/100 | 166/200 | 242/300 (81%) | |
+| **학생 `asym_s13_v2_speed` final** | **82/100** | **166/200** | **248/300 (83%)** | 5.4 s |
+
+- v1은 제한이 없을 때 시드 100~299에서 150/200이었는데, 제한을 넣자 103/200으로 떨어졌다. 실패가 늘어난 곳은 들어 올린 뒤(LIFTED 59회)와 옮기는 중(CARRIED_TO_GOAL 28회)이다.
+- v2 final의 실패(시드 0~99, 18회)는 LIFTED 9회, CARRIED_TO_GOAL 5회, GRASPED 4회다. 작업면 접촉력은 회차 최대값 중앙값 55 N, 상위 10% 151 N이다. v1(같은 조건 51 N, 118 N)과 비슷하다.
+- 기록: [v2 회차별 100회](results/asym_s13_v2_speed/eval100_final/evaluation_episodes.csv) · [v2 시드 100~299](results/asym_s13_v2_speed/eval200_seeds100-299_final/evaluation_episodes.csv) · [검증 경과](results/asym_s13_v2_speed/validation_history.csv) · [v1 속도 제한 100회](results/asym_s13_v1/eval100_best_speedlimit/evaluation_episodes.csv) · [선생 속도 제한 100회](results/teacher_s13_v3/eval100_final_speedlimit/evaluation_episodes.csv)
 
 두 정책 모두 작업면 접촉을 단단하게 고친 새 물리에서 학습했다. 이전 물리에서는 작업면이 물러 큐브가 최대 10 mm 넘게 꺼졌다. 이전 물리의 학생 `student_s13_v3`(시드 0~99 47/100)는 새 물리에서 40/100이다.
 
@@ -23,20 +44,26 @@
 | 대칭 SAC 미세조정 (actor·critic 모두 학생 관측) | `student_s13_v4` final | 19/100 (critic 발산) |
 | **비대칭 SAC** (critic만 특권 관측, 선생 critic 이식) | `asym_s13_v1` best | **74/100** |
 
-학생 영상에서 실패한 시드는 4, 6, 8이고 모두 시간 초과다. 시드 6과 8은 큐브를 목표까지 옮긴 뒤 놓다가 목표 밖으로 밀어냈다 (각각 17.6 mm, 10.1 mm 초과). 시드 4는 큐브를 들어 올린 단계(LIFTED)에서 시간이 끝났다. 종료 순간 큐브는 목표 안에 있었다. 100회 평가에서도 실패는 대부분 들어 올린 뒤(LIFTED)나 옮기는 중(CARRIED_TO_GOAL)에 나오고, 잡기 단계 실패는 2회뿐이다.
+학생 v2 영상(속도 제한 적용, 2026-12-10)에서 실패한 시드는 7과 8이고 둘 다 시간 초과다. 성공한 8회는 4.8–7.5 s에 끝났다.
+- **시드 7:** 큐브를 쥐었지만 들어 올리지 않았다(큐브 높이 그대로). 작업면 위로 끌어 목표 중심 근처 (388, −2) mm까지 옮긴 뒤 놓았다. 큐브는 목표 안에 바르게 놓였지만, 들어 올림 단계(LIFTED)를 거치지 않아 판정은 GRASPED에서 멈췄다. 사람이 보면 성공처럼 보이는 실패라서 실물 판정 때 주의한다.
+- **시드 8:** 들어 올려 옮긴 뒤 놓았지만, 큐브가 목표 경계를 9.7 mm 넘어 (407, −3) mm에 놓였다.
+
+이전 v1 영상의 실패는 시드 4, 6, 8이었다. v2의 시드 4와 6은 성공했고, 시드 8은 둘 다 목표 밖에 놓아 실패했다(v1 10.1 mm 초과).
 
 - 영상: `simulation_teacher.mp4` · `simulation_student.mp4` (둘 다 800×328, 20 fps, 1배속)
-- [실험 기록](experiment_notes.md): 선생 커리큘럼·보상 수정, 작업면 물리 수정, 관측 이력 증류, 대칭 SAC의 critic 발산, 비대칭 SAC
-- 회차별 평가: [선생 100회](results/teacher_s13_v3/eval100_final/evaluation_episodes.csv) · [학생 100회](results/asym_s13_v1/eval100_best/evaluation_episodes.csv) · [학생 시드 100~299](results/asym_s13_v1/eval200_seeds100-299_best/evaluation_episodes.csv) · [영상 회차 (선생)](results/teacher_s13_v3/video_trials.csv) · [영상 회차 (학생)](results/asym_s13_v1/video_trials.csv)
-- 정책: [선생](policies/teacher_s13_v3_policy_final.zip) · [학생](policies/asym_s13_v1_policy_best.zip)
+- [실험 기록](experiment_notes.md): 선생 커리큘럼·보상 수정, 작업면 물리 수정, 관측 이력 증류, 대칭 SAC의 critic 발산, 비대칭 SAC, 드라이버 속도 제한과 재학습, 끌기 판정과 새 선생
+- 회차별 평가: [새 선생 100회](results/teacher_s13_v4_long/eval100_final/evaluation_episodes.csv) · [이전 선생 100회](results/teacher_s13_v3/eval100_final/evaluation_episodes.csv) · [학생 100회](results/asym_s13_v2_speed/eval100_final/evaluation_episodes.csv) · [학생 시드 100~299](results/asym_s13_v2_speed/eval200_seeds100-299_final/evaluation_episodes.csv) · [영상 회차 (선생)](results/teacher_s13_v3/video_trials.csv) · [영상 회차 (학생)](results/asym_s13_v2_speed/video_trials.csv) · [v1 영상 회차](results/asym_s13_v1/video_trials.csv)
+- 정책: [선생](policies/teacher_s13_v4_long_policy_final.zip) · [이전 선생](policies/teacher_s13_v3_policy_final.zip) · [학생](policies/asym_s13_v2_speed_policy_final.zip)
 - [학습 소스](../../Simulation/01_RobotLab_SAC_Curriculum/README.md)
 
 ### 정책 파일
 
 | 파일 | 내용 | SHA-256 |
 |---|---|---|
-| `policies/asym_s13_v1_policy_best.zip` | **실물 시연용 학생** (비대칭 SAC, 90만 스텝) | `f997b4f737f7a9fbf739335277d0fb675c140d60940c60db1756d84085084111` |
-| `policies/teacher_s13_v3_policy_final.zip` | 선생 (새 물리) | `bb79a57bc4994fb45d1ff6e5b694b9b3048cfe56843bf06e63833387dee75c3b` |
+| `policies/asym_s13_v2_speed_policy_final.zip` | **실물 시연용 학생** (드라이버 속도 제한, v1에서 100만 스텝 더) | `1f8a7cd4d5cd10d5a08b3faa67dc8709580d6bdeb7051742625c2ac8112a01bd` |
+| `policies/asym_s13_v1_policy_best.zip` | 이전 실물용 학생 (비대칭 SAC, 90만 스텝, 속도 제한 없이 학습) | `f997b4f737f7a9fbf739335277d0fb675c140d60940c60db1756d84085084111` |
+| `policies/teacher_s13_v4_long_policy_final.zip` | **선생** (끌기 판정, 드라이버 속도 제한, 350만 스텝). 다음 학생 증류의 정답 | `dbd39bf6133625b041e2db23cc8868dd2c71dc6a74b8038fd179d3bb1cba2e34` |
+| `policies/teacher_s13_v3_policy_final.zip` | 이전 선생 (새 물리, 이전 판정) | `bb79a57bc4994fb45d1ff6e5b694b9b3048cfe56843bf06e63833387dee75c3b` |
 | `policies/distill_s13_h4_long_policy_best.zip` | 증류 학생 (비대칭 SAC의 시작점) | `758d7652789c7c7398c207b2b5c08b28c00530b30dbb471bc38b13c85ee37fed` |
 | `policies/teacher_s13_v2_policy_final.zip` | 이전 물리의 선생 (기록용) | `a93c979e7adba3772d0044790fc06bdc79986eb9d04c4d22d0c34a839d9df4ef` |
 | `policies/student_s13_v3_policy_best.zip` | 이전 물리의 학생 (기록용) | `ba4e40d27a27199ed2e48e33c5ff4c569de28cd367ae463684e2a3ff5cded0fe` |
@@ -52,7 +79,7 @@ python -m pick_place.view --policy ../../Doc/01_RobotLab_SAC_Curriculum/policies
 실물 팔에서는 ROS 2 노드에 같은 파일을 준다.
 
 ~~~bash
-python -m pick_place.ros_node --ros-args -p policy:=../../Doc/01_RobotLab_SAC_Curriculum/policies/asym_s13_v1_policy_best.zip
+python -m pick_place.ros_node --ros-args -p policy:=../../Doc/01_RobotLab_SAC_Curriculum/policies/asym_s13_v2_speed_policy_final.zip
 ~~~
 
 ### 시드별 범위 판정

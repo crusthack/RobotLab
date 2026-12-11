@@ -15,7 +15,7 @@
   2. DAgger로 선생을 학생에게 증류한다. 학생 관측은 최근 4스텝을 쌓는다.
   3. 실물 관측만 쓰는 학생 actor를 **비대칭 SAC**로 더 학습한다. critic만 특권 관측을 보고, 선생 critic을 이식해 시작한다.
 
-학습된 정책, 평가 기록, 영상은 [Doc/01_RobotLab_SAC_Curriculum](../../Doc/01_RobotLab_SAC_Curriculum/README.md)에 있다. 실물 시연용 학생은 `asym_s13_v1` policy_best다 (시드 0~99 74/100). 이 폴더를 만들 때 확인한 범위는 이 문서 끝의 [구현 확인 기록](#구현-확인-기록)에 적었다.
+학습된 정책, 평가 기록, 영상은 [Doc/01_RobotLab_SAC_Curriculum](../../Doc/01_RobotLab_SAC_Curriculum/README.md)에 있다. 실물 시연용 학생은 `asym_s13_v2_speed` policy_final이다 (드라이버 속도 제한 아래 시드 0~299 248/300). 이전 기본 `asym_s13_v1` policy_best는 제한 없이 시드 0~99 74/100. 이 폴더를 만들 때 확인한 범위는 이 문서 끝의 [구현 확인 기록](#구현-확인-기록)에 적었다.
 
 ## 초기 SAC 구현에서 바뀐 점
 
@@ -131,6 +131,15 @@ tail outputs/teacher_s13/evaluations/history.csv # 5만 스텝마다 full 조건
 ```
 
 선생 성공률이 충분히 오르지 않으면 증류해도 학생이 좋아지지 않는다. full 검증 성공률이 목표(예: 80%)에 못 미치면 `--steps`를 늘리거나 `reward.py`의 계수를 조정한다.
+
+학습이 끝났는데 커리큘럼이 아직 full에 닿지 않았으면 처음부터 다시 돌리지 말고 이어서 학습한다. 가중치·옵티마이저·엔트로피 계수를 불러와 새 run 폴더에서 계속하며, 커리큘럼은 원래 run의 `curriculum.csv`에서 그 모델이 저장된 시점의 단계부터 시작한다. `--steps`는 추가 step 수다.
+
+```bash
+time python -m pick_place.train --role teacher --resume outputs/teacher_s13/policy_final.zip \
+    --steps 1000000 --run-name teacher_s13_cont --device cuda     # 체크포인트(checkpoints/*.zip)도 가능, --resume-stage로 단계 지정
+```
+
+replay buffer는 저장되지 않으므로 처음 1만 step은 무작위 행동으로 다시 모은다. **주의: buffer 없이 이어 학습한 `teacher_s13_v4_cont`는 업데이트를 시작하자마자 모든 단계가 무너졌다** (release 100→21%, carry 69→0%, 65만 step 동안 회복 없음). buffer 없이 이어 학습하지 말고, 처음부터 step을 충분히 잡아 학습한다. 원래 학습에 `--save-replay-buffer`를 주면 끝에 `replay_buffer.pkl`(약 400 MB)이 저장되고, `--resume-buffer`로 넘기면 바로 이어서 학습한다.
 
 ### 3. 교사 행동을 학생에게 증류
 

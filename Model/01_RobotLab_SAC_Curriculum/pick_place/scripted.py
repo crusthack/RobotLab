@@ -58,7 +58,7 @@ class ScriptedPickPlace:
             return self._move(target, grasp, close=False)
         if self.phase == "descend":
             target = np.array([cube[0], cube[1], cube_center_z])
-            if np.linalg.norm(target - grasp) < 0.003 or self.counter > 40:
+            if np.linalg.norm(target - grasp) < 0.003 or self.counter > 80:   # 관절 속도 제한(1 rad/s)에서 느리게 내려감
                 advance("close")
             return self._move(target, grasp, close=False)
         if self.phase == "close":

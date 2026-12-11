@@ -42,6 +42,11 @@ task:
     ik_iterations: 30
     ik_damping: 0.015
     max_joint_delta_rad: 0.22
+    # 관절 목표 변화 속도 상한 (rad/s): shoulder_pan, shoulder_lift, elbow_flex, wrist_flex, wrist_roll, gripper.
+    # 수업 week6 드라이버의 속도 제한과 같다 (2026-12-10 확인. shoulder_pan은 값을 받지 못해 1.0으로 둠).
+    # 정책 목표를 이 안에서만 바꾸므로 실물 드라이버가 목표를 따로 늦추지 않는다. null이면 제한 없음 (asym_s13_v1까지).
+    # 그리퍼는 gripper.max_delta_rad(0.15/step = 3 rad/s)와 이 값 중 작은 쪽, wrist_roll은 roll_action_scale_rad와 이 값 중 작은 쪽.
+    max_joint_speed_rad_s: [1.0, 1.0, 1.0, 1.5, 2.0, 2.0]
     max_accepted_ik_error_m: 0.01
 
   gripper:
@@ -66,6 +71,9 @@ task:
 
   judge:
     lift_height_m: 0.005         # 밑면 최저점이 작업면 위 5 mm 이상이면 '들어 올림'
+    # 2026-12-10: teacher_s13_v3이 큐브를 끌고 가다 목표 위에서만 5 mm를 넘겨 성공했다 (쥔 뒤 이동의 약 절반이 밑면 2 mm 미만).
+    carry_height_m: 0.015        # 목표 위에서 밑면이 15 mm 이상이어야 '운반'으로 인정 (reward.POTENTIAL carry_height_m과 같게)
+    max_low_travel_m: 0.03       # 운반 인정 전, 로봇이 닿은 채 밑면 15 mm 미만에서 큐브가 수평으로 30 mm 넘게 움직이면 실패
     hold_time_s: 2.0
     time_limit_s: 30.0
     rest_height_tolerance_m: 0.002

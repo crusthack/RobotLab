@@ -63,6 +63,10 @@ class ControlConfig:
     grasp_confirm_steps: int
     grasp_release_force: float
     roll_action_scale_rad: float = 0.15
+    # 관절별 목표 변화 속도 상한 (rad/s, 관절 6개 순서). 실물 드라이버의 속도 제한과 같게 두면 드라이버가 목표를
+    # 따로 늦추지 않으므로 시뮬레이션과 실물의 움직임이 같아진다. None이면 제한 없음 (asym_s13_v1까지).
+    max_joint_speed_rad_s: np.ndarray | None = None
+    frame_skip: int = 25
 
     @classmethod
     def from_config(cls, task: dict) -> "ControlConfig":
@@ -85,6 +89,9 @@ class ControlConfig:
             grasp_confirm_steps=int(gripper["grasp_confirm_steps"]),
             grasp_release_force=float(gripper["grasp_release_force"]),
             roll_action_scale_rad=float(control["roll_action_scale_rad"]),
+            max_joint_speed_rad_s=(None if control.get("max_joint_speed_rad_s") is None
+                                   else np.asarray(control["max_joint_speed_rad_s"], dtype=np.float64)),
+            frame_skip=int(control["frame_skip"]),
         )
 
 
@@ -115,6 +122,13 @@ class ArmController:
         self._closing_sign = float(np.sign(config.gripper_closed_rad - config.gripper_open_rad))
         # 실물 실행(runtime.py)에서 서보 present load를 넣는다. None이면 시뮬레이션 actuator 힘을 쓴다.
         self.measured_gripper_load: float | None = None
+        # 한 제어 주기에 관절 목표가 바뀔 수 있는 최대량 (rad). 제한이 없으면 inf.
+        period = float(scene.model.opt.timestep) * config.frame_skip
+        speed = config.max_joint_speed_rad_s
+        if speed is not None and np.shape(speed) != (6,):
+            raise ValueError("max_joint_speed_rad_s must have 6 values (shoulder_pan … gripper)")
+        self.max_step_rad = np.full(6, np.inf) if speed is None else np.asarray(speed, dtype=np.float64) * period
+        self._ik_targets = np.zeros(len(IK_JOINTS))      # 직전에 보낸 IK 관절 목표 (속도 제한 기준)
 
     # ------------------------------------------------------------- geometry
     def _gripper_axes(self) -> tuple[np.ndarray, np.ndarray]:
@@ -212,6 +226,7 @@ class ArmController:
         """
         self.gripper_ctrl = self.cfg.gripper_closed_rad if closed else float(qpos[GRIPPER])
         self.roll_target = float(qpos[WRIST_ROLL])
+        self._ik_targets = np.asarray(qpos, dtype=np.float64)[list(IK_JOINTS)].copy()
         self.close_command = bool(closed)
         self._grasp_steps = 0
         self._grasped = bool(grasped)
@@ -228,12 +243,13 @@ class ArmController:
         self.close_command = bool(action[4] > 0.0)
         info.gripper_close_command = self.close_command
         goal = cfg.gripper_closed_rad if self.close_command else cfg.gripper_open_rad
-        self.gripper_ctrl += float(np.clip(goal - self.gripper_ctrl,
-                                           -cfg.gripper_max_delta_rad, cfg.gripper_max_delta_rad))
+        gripper_step = min(cfg.gripper_max_delta_rad, self.max_step_rad[GRIPPER])
+        self.gripper_ctrl += float(np.clip(goal - self.gripper_ctrl, -gripper_step, gripper_step))
 
         # Wrist roll (EE yaw): incremental target chosen by the policy.
-        self.roll_target = float(np.clip(self.roll_target + action[3] * cfg.roll_action_scale_rad,
-                                         self._roll_range[0], self._roll_range[1]))
+        roll_step = float(np.clip(action[3] * cfg.roll_action_scale_rad,
+                                  -self.max_step_rad[WRIST_ROLL], self.max_step_rad[WRIST_ROLL]))
+        self.roll_target = float(np.clip(self.roll_target + roll_step, self._roll_range[0], self._roll_range[1]))
 
         # Position: IK with step back-off as in week12.
         current = self.grasp_point()
@@ -251,6 +267,10 @@ class ArmController:
                 info.ik_rejected, info.ik_error = False, error
                 break
 
+        # 드라이버 속도 제한: 직전 목표에서 한 주기에 움직일 수 있는 만큼만 바꾼다 (실물 드라이버와 같은 동작).
+        limit = self.max_step_rad[list(IK_JOINTS)]
+        accepted = np.clip(accepted, self._ik_targets - limit, self._ik_targets + limit)
+        self._ik_targets = accepted.copy()
         s.data.ctrl[s.actuator_ids[list(IK_JOINTS)]] = accepted
         s.data.ctrl[s.actuator_ids[WRIST_ROLL]] = self.roll_target
         s.data.ctrl[s.actuator_ids[GRIPPER]] = self.gripper_ctrl

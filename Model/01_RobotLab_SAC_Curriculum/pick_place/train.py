@@ -6,6 +6,8 @@
     python -m pick_place.train --role asymmetric --init-policy outputs/distill_s13/policy_best.zip \
         --teacher outputs/teacher_s13/policy_final.zip --run-name asym_s13
     python -m pick_place.train --role teacher --steps 20000 --n-envs 2 --run-name smoke   # 동작 확인용
+    python -m pick_place.train --role teacher --resume outputs/teacher_s13/policy_final.zip \
+        --steps 1000000 --run-name teacher_s13_cont      # 이어 학습 (커리큘럼은 원래 run의 마지막 단계부터)
 
 teacher  : 특권 관측(teacher) + 커리큘럼(place -> carry -> grasp -> full) + 도메인 무작위화로 SAC 학습.
 student  : 실물 관측(student)만 쓰는 정책. distill.py가 DAgger로 만든 actor에서 시작해
@@ -18,6 +20,14 @@ asymmetric: student와 같지만 critic이 특권 관측도 본다 (asymmetric.p
 outputs/<run>/ 에 config_used.yaml, reward_used.py, policy_best.zip, policy_final.zip,
 checkpoints/, tensorboard/, monitor/, evaluations/history.csv, curriculum.csv, metrics.json 저장.
 검증(best 선정)은 항상 공식 시작 조건(full), 무작위화 없이 한다.
+
+이어 학습(--resume, teacher 전용): 저장된 모델(policy_*.zip 또는 checkpoints/*.zip)의 가중치·옵티마이저·엔트로피
+계수를 불러 새 run 폴더에서 계속한다. step은 0부터 다시 세며 --steps는 '추가로' 학습할 step 수다.
+커리큘럼은 --resume-stage, 없으면 원래 run의 curriculum.csv에서 그 모델이 저장된 step의 단계부터 시작한다
+(단계별 최근 성공률 기록은 비운 채 시작). replay buffer는 --resume-buffer로 주지 않으면 비어 있으므로
+처음 learning_starts step은 무작위 행동으로 다시 모은다. 원래 run에 --save-replay-buffer를 주면 끝에 저장된다.
+주의: buffer 없이 이어 학습한 teacher_s13_v4_cont는 업데이트 시작 직후 모든 단계 성공률이 무너졌다
+(release 100→21%, carry 69→0%). buffer 없이는 쓰지 않는다.
 """
 
 from __future__ import annotations
@@ -36,6 +46,7 @@ from . import ENVIRONMENT_VERSION
 from .env import PickPlaceEnv, load_config
 from .evaluate import evaluate, outputs_directory, sac_policy
 from .reward import REWARD_TYPES
+from .curriculum import STAGES
 from .scene import project_directory
 
 ROLE_OBSERVATION = {"teacher": "teacher", "student": "student", "asymmetric": "asymmetric"}
@@ -46,6 +57,23 @@ def _format_seconds(seconds: float) -> str:
     minutes, secs = divmod(max(0, int(seconds)), 60)
     hours, minutes = divmod(minutes, 60)
     return f"{hours}h {minutes:02d}m {secs:02d}s" if hours else f"{minutes}m {secs:02d}s"
+
+
+def resume_run_directory(model_path: Path) -> Path:
+    """outputs/<run>/policy_final.zip 또는 outputs/<run>/checkpoints/sac_*.zip -> outputs/<run>."""
+    model_path = Path(model_path)
+    return model_path.parent.parent if model_path.parent.name == "checkpoints" else model_path.parent
+
+
+def curriculum_frontier_at(curriculum_csv: Path, timesteps: int) -> str | None:
+    """curriculum.csv에서 timesteps 시점의 frontier 단계 (기록이 없으면 None)."""
+    frontier = None
+    with Path(curriculum_csv).open(newline="", encoding="utf-8") as stream:
+        for row in csv.DictReader(stream):
+            if int(row["timesteps"]) > timesteps:
+                break
+            frontier = row["frontier"]
+    return frontier
 
 
 def main() -> None:
@@ -74,6 +102,14 @@ def main() -> None:
                         help="student: actor 고정 step 수 (기본: config training.student.critic_warmup_steps)")
     parser.add_argument("--bc-weight", type=float, default=None,
                         help="student: 증류 actor 고정 사본에 대한 BC 항 가중 (기본: config training.student.bc_weight)")
+    parser.add_argument("--resume", type=Path, default=None,
+                        help="teacher: 이 모델(policy_*.zip, checkpoints/*.zip)에서 이어 학습. --steps는 추가 step 수")
+    parser.add_argument("--resume-stage", choices=STAGES, default=None,
+                        help="이어 학습의 커리큘럼 시작 단계 (기본: 원래 run의 curriculum.csv에서 그 모델 시점의 단계)")
+    parser.add_argument("--resume-buffer", type=Path, default=None,
+                        help="이어 학습에 쓸 replay buffer (--save-replay-buffer로 저장한 replay_buffer.pkl)")
+    parser.add_argument("--save-replay-buffer", action="store_true",
+                        help="학습 끝에 replay_buffer.pkl 저장 (이어 학습용, 선생 100만 개 기준 약 400 MB)")
     parser.add_argument("--no-curriculum", action="store_true", help="공식 시작 조건으로만 학습 (비교실험)")
     parser.add_argument("--no-randomize", action="store_true", help="도메인 무작위화 끄기 (비교실험)")
     args = parser.parse_args()
@@ -94,6 +130,17 @@ def main() -> None:
         parser.error("--init-policy is only for --role student or asymmetric")
     if (args.role == "asymmetric") != (args.teacher is not None):
         parser.error("--teacher is required for, and only for, --role asymmetric")
+    if args.resume is None and (args.resume_stage or args.resume_buffer):
+        parser.error("--resume-stage and --resume-buffer need --resume")
+    if args.resume is not None:
+        if args.role != "teacher":
+            parser.error("--resume is only for --role teacher")
+        if not args.resume.is_file():
+            parser.error(f"--resume model not found: {args.resume}")
+        if args.resume_buffer is not None and not args.resume_buffer.is_file():
+            parser.error(f"--resume-buffer not found: {args.resume_buffer}")
+        if args.resume_stage is not None and args.no_curriculum:
+            parser.error("--resume-stage needs the curriculum (drop --no-curriculum)")
     torch.set_num_threads(args.threads)
     device = str(args.device or training.get("device", "cpu"))
     if device.startswith("cuda") and not torch.cuda.is_available():
@@ -119,6 +166,25 @@ def main() -> None:
         history = int(getattr(source, "student_history", 1))
         del source
 
+    resume_steps, resume_stage = None, None
+    if args.resume is not None:
+        source = SAC.load(str(args.resume), device="cpu")
+        if getattr(source, "observation_mode", None) != "teacher":
+            parser.error("--resume must be a model trained with --role teacher")
+        if getattr(source, "environment_version", None) != ENVIRONMENT_VERSION:
+            parser.error(f"--resume was trained on {getattr(source, 'environment_version', None)}")
+        resume_steps = int(source.num_timesteps)
+        del source
+        if use_curriculum:
+            resume_stage = args.resume_stage
+            if resume_stage is None:
+                log = resume_run_directory(args.resume) / "curriculum.csv"
+                resume_stage = curriculum_frontier_at(log, resume_steps) if log.is_file() else None
+                if resume_stage is None:
+                    parser.error(f"cannot read the curriculum stage from {log}; pass --resume-stage")
+            if resume_stage not in training["curriculum"]["stages"]:
+                parser.error(f"stage {resume_stage!r} is not in training.curriculum.stages")
+
     (run_directory / "checkpoints").mkdir(parents=True)
     (run_directory / "evaluations").mkdir()
     shutil.copyfile(project_directory() / "config.yaml", run_directory / "config_used.yaml")
@@ -136,6 +202,10 @@ def main() -> None:
         "ent_coef": str(role_config.get("ent_coef", training["ent_coef"])),
         "student_history": history,
         "environment_version": ENVIRONMENT_VERSION,
+        "resume_from": str(args.resume) if args.resume else None,
+        "resume_source_timesteps": resume_steps,
+        "resume_stage": resume_stage,
+        "resume_buffer": str(args.resume_buffer) if args.resume_buffer else None,
     }, sort_keys=False), encoding="utf-8")
 
     env_kwargs = {"reward_type": reward_type, "observation_mode": observation_mode, "randomize": randomize,
@@ -159,7 +229,9 @@ def main() -> None:
             stages, curriculum_config["advance_success_rate"], curriculum_config["window_episodes"],
             curriculum_config["frontier_probability"],
             # 증류된 학생은 이미 전체 과제를 배운 상태이므로 마지막 단계 비율로 시작한다
-            start_index=0 if args.role == "teacher" else len(stages) - 1,
+            # 이어 학습은 원래 run이 멈춘 단계부터
+            start_index=(stages.index(resume_stage) if resume_stage is not None
+                         else 0 if args.role == "teacher" else len(stages) - 1),
         )
         env.env_method("set_curriculum", scheduler.probabilities())
 
@@ -261,6 +333,23 @@ def main() -> None:
 
     from .anchored_sac import AnchoredSAC
     from . import asymmetric
+
+    def new_model(policy_class, policy_kwargs, bc_weight):
+        return AnchoredSAC(
+            policy_class, env, bc_weight=bc_weight,
+            learning_rate=float(training["learning_rate"]),
+            buffer_size=int(training["buffer_size"]),
+            learning_starts=int(role_config.get("learning_starts", training["learning_starts"])),
+            batch_size=int(training["batch_size"]),
+            gamma=float(training["gamma"]),
+            tau=float(training["tau"]),
+            ent_coef=role_config.get("ent_coef", training["ent_coef"]),
+            train_freq=int(training["train_freq"]),
+            gradient_steps=int(training["gradient_steps"]),
+            policy_kwargs=policy_kwargs,
+            tensorboard_log=str(run_directory / "tensorboard"),
+            seed=seed, device=device, verbose=1,
+        )
     bc_weight = 0.0
     if args.role in FINETUNE_ROLES:
         bc_weight = float(role_config.get("bc_weight", 0.0) if args.bc_weight is None else args.bc_weight)
@@ -269,21 +358,20 @@ def main() -> None:
         policy_class, policy_kwargs = asymmetric.AsymmetricSACPolicy, asymmetric.policy_kwargs(history, net_arch)
     else:
         policy_class, policy_kwargs = "MlpPolicy", {"net_arch": net_arch}
-    model = AnchoredSAC(
-        policy_class, env, bc_weight=bc_weight,
-        learning_rate=float(training["learning_rate"]),
-        buffer_size=int(training["buffer_size"]),
-        learning_starts=int(role_config.get("learning_starts", training["learning_starts"])),
-        batch_size=int(training["batch_size"]),
-        gamma=float(training["gamma"]),
-        tau=float(training["tau"]),
-        ent_coef=role_config.get("ent_coef", training["ent_coef"]),
-        train_freq=int(training["train_freq"]),
-        gradient_steps=int(training["gradient_steps"]),
-        policy_kwargs=policy_kwargs,
-        tensorboard_log=str(run_directory / "tensorboard"),
-        seed=seed, device=device, verbose=1,
-    )
+    if args.resume is not None:
+        # 가중치·옵티마이저·엔트로피 계수를 그대로 불러온다. 하이퍼파라미터는 저장된 값을 쓴다.
+        model = AnchoredSAC.load(str(args.resume), env=env, device=device,
+                                 tensorboard_log=str(run_directory / "tensorboard"))
+        model.set_random_seed(seed)
+        if args.resume_buffer is not None:
+            model.load_replay_buffer(str(args.resume_buffer))
+            model.learning_starts = 0       # 모아 둔 경험이 있으므로 바로 학습
+        else:
+            model.learning_starts = int(role_config.get("learning_starts", training["learning_starts"]))
+        print(f"Resumed from {args.resume} ({resume_steps} steps) | curriculum stage {resume_stage} "
+              f"| replay buffer {model.replay_buffer.size()} transitions", flush=True)
+    else:
+        model = new_model(policy_class, policy_kwargs, bc_weight)
     model.environment_version = ENVIRONMENT_VERSION
     model.observation_mode = observation_mode
     model.student_history = history
@@ -330,9 +418,11 @@ def main() -> None:
         print(f"Run: {run_name} | role={args.role} obs={observation_mode} | reward={reward_type} "
               f"| steps={total_steps} | envs={n_envs} | seed={seed} | curriculum={use_curriculum} "
               f"| randomize={randomize}", flush=True)
-        model.learn(total_timesteps=total_steps, callback=CallbackList(callback_list),
+        model.learn(total_timesteps=total_steps, callback=CallbackList(callback_list), reset_num_timesteps=True,
                     log_interval=int(training["log_interval"]), tb_log_name="sac")
         save_policy("final")
+        if args.save_replay_buffer:
+            model.save_replay_buffer(str(run_directory / "replay_buffer.pkl"))
         if not (run_directory / "policy_best.zip").exists():
             shutil.copyfile(run_directory / "policy_final.zip", run_directory / "policy_best.zip")
         (outputs_directory() / "latest_run.txt").write_text(run_name, encoding="utf-8")
@@ -340,6 +430,8 @@ def main() -> None:
         metrics = {
             "run_name": run_name, "role": args.role, "observation_mode": observation_mode,
             "reward_type": reward_type, "total_timesteps": int(model.num_timesteps),
+            "resume_from": str(args.resume) if args.resume else None,
+            "resume_source_timesteps": resume_steps,
             "training_seconds": elapsed, "validation_seconds": progress.validation_seconds,
             "steps_per_second": model.num_timesteps / max(elapsed, 1e-9),
             "gradient_updates": int(model._n_updates),

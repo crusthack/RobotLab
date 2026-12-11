@@ -1,12 +1,16 @@
 #!/usr/bin/env python3
 """Top camera -> robot base_link calibration with the week7 YOLO detector, and a live pose check.
 
-    python3 cube_calibrate.py            # 보정: cube_pose.yaml calibration.points_m 순서대로 진행
+    python3 cube_calibrate.py            # 보정: cube_pose.yaml calibration.points_cells(칸 꼭짓점) 순서대로 진행
     python3 cube_calibrate.py --check    # 확인: 큐브 base_link xy (mm), yaw, 색상 분할 윤곽을 실시간 표시
 
-준비: 작업판에 calibration.points_m 위치(base_link xy)를 표시한다. 탑 카메라는 실제로 쓸 위치에 고정한다.
-점마다: 큐브(target_class, 기본 cube1) 중심을 표시 위에 놓고, 변을 base_link x축에 나란히 둔 뒤(yaw 0)
-SPACE를 누르면 YOLO Box 중심을 calibration.frames 프레임 동안 모아 중앙값을 대응점으로 쓴다.
+준비: 탑 카메라를 실제로 쓸 위치에 고정한다. 자로 잴 것은 없다. 보정점은 작업판 체커보드의 칸 꼭짓점이다
+(cube_pose.yaml board, calibration.points_cells: 빨간 점에서 앞으로·왼쪽으로 몇 칸).
+점마다: 큐브(target_class, 기본 cube1) 중심을 안내한 꼭짓점(네 칸이 만나는 점) 위에 놓고, 큐브 변을 칸 선에
+나란히 둔 뒤(yaw 0) SPACE를 누르면 YOLO Box 중심을 calibration.frames 프레임 동안 모아 중앙값을 대응점으로 쓴다.
+4점을 기록한 뒤부터는 다음 꼭짓점의 예상 위치를 화면에 원으로 그린다. 이미 기록한 점과 픽셀이 같거나(큐브를
+옮기지 않음) 예상 위치에서 20 mm 넘게 벗어나면(다른 꼭짓점) 받지 않는다. F를 누르면 검사 없이 받는다.
+RMS가 calibration.max_rms_m(3 mm)를 넘으면 저장하지 않는다 (--force로 저장).
 실행 때(ROS 노드)와 같은 검출기·같은 점으로 재므로, 비스듬히 보여 Box 중심이 밀리는 만큼이 보정에 함께
 들어간다 (cube_vision/cube_geometry.py 설명). 카메라를 움직이거나 해상도를 바꾸면 다시 보정한다.
 
@@ -33,13 +37,14 @@ from week07_vision_control.vision_common import (
     draw_detections, load_config, load_model, open_source, predict, sample_frame,
 )
 from cube_vision.cube_geometry import (
-    calibration_residuals, draw_cube_pose, estimate_cube_pose, fit_calibration, format_pose, load_calibration,
-    load_pose_settings,
+    board_grid, calibration_residuals, calibration_targets, draw_cube_pose, estimate_cube_pose, fit_calibration, format_pose,
+    load_calibration, load_pose_settings, placement_problem,
 )
 from yolo_dataset_tool import DEFAULT_CONFIG, FullscreenView, window_closed
 
 DEFAULT_CUBE_CONFIG = ROOT / "cube_vision/config/cube_pose.yaml"
 WARN_RESIDUAL_M = 0.003
+WRONG_CORNER_M = 0.020          # 예상 위치에서 이보다 멀면 다른 꼭짓점에 놓은 것으로 본다 (한 칸 60 mm)
 
 
 def parse_arguments():
@@ -49,6 +54,7 @@ def parse_arguments():
     p.add_argument("--model", type=Path, help="기본: vision.yaml paths.model")
     p.add_argument("--calibration", type=Path, help="기본: cube_pose.yaml paths.calibration")
     p.add_argument("--check", action="store_true", help="보정하지 않고 저장된 보정으로 pose를 실시간 표시")
+    p.add_argument("--force", action="store_true", help="RMS가 calibration.max_rms_m를 넘어도 저장")
     p.add_argument("--source")
     p.add_argument("--sensor-id", type=int)
     p.add_argument("--device")
@@ -95,42 +101,68 @@ def record_center(detector, view, title, frames):
     return np.median(centers, axis=0), spread, last
 
 
+def draw_guides(image, placements, target_xy, image_size):
+    """기록한 점(초록 점)과, 4점 이상이면 지금 놓을 꼭짓점의 예상 위치(노란 원)."""
+    for _, center, _ in placements:
+        cv2.circle(image, tuple(int(round(v)) for v in center), 3, (0, 200, 0), -1)
+    if len(placements) >= 4:
+        calibration = fit_calibration(np.stack([c for _, c, _ in placements]),
+                                      np.stack([b for b, _, _ in placements]), image_size)
+        u, v = calibration.to_pixels(target_xy)[0]
+        cv2.circle(image, (int(round(u)), int(round(v))), 9, (0, 255, 255), 2)
+    return image
+
+
 def collect_placements(detector, settings, targets, frames):
     """Returns list of (board_xy, center pixel, (frame, detection) for the pose check)."""
     placements = []
     name = settings.target_class
+    image_size = detector.config.size
+    message, announced = "", -1
     try:
         view = FullscreenView("Cube calibration (week7 YOLO)")
         index = 0
         while index < len(targets):
-            x, y = targets[index]
+            target_xy, label, label_ko = targets[index]
+            if announced != index:
+                print(f"[{index+1}/{len(targets)}] 큐브 중심을 {label_ko}에 놓고 변을 칸 선에 맞춘 뒤 SPACE")
+                announced = index
             frame, detections, target = detector.read()
-            title = f"[{index+1}/{len(targets)}] {name} center at base ({x*1000:.0f}, {y*1000:.0f}) mm, edges along x"
+            title = f"[{index+1}/{len(targets)}] {name} center on corner: {label}, edges along grid lines"
             state = "detected" if target is not None else "NOT detected"
-            view.show(draw_detections(frame, detections, detector.config), f"{title} | {name} {state} | SPACE: record",
-                      f"N: skip this point | Q/ESC: finish (accepted={len(placements)})")
+            image = draw_guides(draw_detections(frame, detections, detector.config), placements, target_xy, image_size)
+            view.show(image, f"{title} | {name} {state}",
+                      message or f"SPACE: record | F: record without check | N: skip | Q/ESC: finish "
+                                 f"(accepted={len(placements)})")
             key = cv2.waitKey(1) & 0xff
             if window_closed(view.window) or key in (27, ord("q"), ord("Q")):
                 break
             if key in (ord("n"), ord("N")):
-                index += 1
-            elif key == 32:
+                index, message = index + 1, ""
+            elif key in (32, ord("f"), ord("F")):
                 result = record_center(detector, view, title, frames)
                 if result is None:
                     continue
                 center, spread, last = result
-                placements.append((np.asarray([x, y]), center, last))
-                print(f"Accepted {title}: pixel ({center[0]:.1f}, {center[1]:.1f}), spread {spread:.2f} px")
-                index += 1
+                problem = None if key in (ord("f"), ord("F")) else placement_problem(
+                    [c for _, c, _ in placements], [b for b, _, _ in placements], center, target_xy, image_size,
+                    WRONG_CORNER_M)
+                if problem:
+                    message = f"NOT accepted: {problem} | SPACE: retry | F: accept anyway | N: skip"
+                    print(f"  받지 않음: {problem} (픽셀 {center[0]:.1f}, {center[1]:.1f}). 위치를 확인하고 다시 SPACE")
+                    continue
+                placements.append((np.asarray(target_xy), center, last))
+                print(f"  기록: pixel ({center[0]:.1f}, {center[1]:.1f}), spread {spread:.2f} px")
+                index, message = index + 1, ""
     finally:
         cv2.destroyAllWindows()
     return placements
 
 
 def calibrate(args, config, settings, output):
-    targets = [tuple(map(float, p)) for p in settings.data["calibration"]["points_m"]]
+    targets = calibration_targets(settings)
     if len(targets) < 4:
-        raise ValueError("calibration.points_m에 4개 이상의 위치가 필요합니다.")
+        raise ValueError("calibration.points_cells(또는 points_m)에 4개 이상의 위치가 필요합니다.")
     frames = int(settings.data["calibration"].get("frames", 15))
     detector = Detector(args, config, settings)
     try:
@@ -154,6 +186,11 @@ def calibrate(args, config, settings, output):
     print(f"RMS {calibration.rms_error_m*1000:.2f} mm over {len(placements)} points")
     if calibration.rms_error_m > WARN_RESIDUAL_M:
         print("Warning: 오차가 큽니다. 큐브를 표시 중심에 정확히 놓았는지, 카메라가 고정되었는지 확인하세요.")
+    max_rms = float(settings.data["calibration"].get("max_rms_m", WARN_RESIDUAL_M))
+    if calibration.rms_error_m > max_rms and not args.force:
+        print(f"저장하지 않았습니다: RMS {calibration.rms_error_m*1000:.1f} mm > {max_rms*1000:.0f} mm. "
+              "'<- check' 점의 큐브 위치를 확인하고 다시 실행하세요 (그래도 저장하려면 --force).")
+        return
     calibration.save(output)
     print(f"Saved: {output}\nROS 노드에 반영하려면 colcon build를 다시 실행하세요.")
 
@@ -163,6 +200,7 @@ def check(args, config, settings, path):
     if calibration is None:
         raise FileNotFoundError(f"보정 파일이 없습니다: {path}. 먼저 python3 cube_calibrate.py 를 실행하세요.")
     print(f"Calibration: RMS {calibration.rms_error_m*1000:.1f} mm, {len(calibration.pixels)} points")
+    grid = board_grid(settings)
     detector = Detector(args, config, settings)
     last_print = 0.0
     try:
@@ -173,6 +211,10 @@ def check(args, config, settings, path):
                             else (None, "not detected"))
             image = draw_cube_pose(draw_detections(frame, detections, config), pose, reason)
             status = f"{settings.target_class}: {format_pose(pose, reason)}"
+            if pose is not None:                       # 가장 가까운 칸 꼭짓점과의 차이 (꼭짓점에 놓고 확인)
+                f, l = np.rint((pose.xy - np.asarray(grid.origin_xy_m)) / grid.square_m).astype(int)
+                dx, dy = (pose.xy - grid.corner_xy(int(f), int(l))) * 1000
+                status += f" | corner {grid.describe(int(f), int(l))}: dx {dx:+.1f} dy {dy:+.1f} mm"
             view.show(image, "Q/ESC: finish", status)
             if time.monotonic() - last_print >= 0.5:
                 print(status, flush=True)
