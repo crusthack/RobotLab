@@ -1,13 +1,13 @@
 # 01 · SAC Curriculum
 
-현재 배포 정책 기준으로 비교하려면 [최종 벤치마크](../benchmark_01_02/README.md)를 확인한다. 아래는 모델 개발 기록이다.
+01 학생의 재평가 기록은 [작업판 비교](../benchmark_01_02/README.md)에 있다. 현재 02의 12 mm 버전과 비교할 때는 [배포 정책 요약](../../README.md#검증-기록)을 사용한다. 아래는 모델 개발 기록이다.
 
 특권 관측을 쓰는 RL 선생을 역방향 커리큘럼으로 학습하고, DAgger로 실물 관측만 쓰는 학생에게 증류한다. 그다음 critic만 특권 관측을 보는 비대칭 SAC로 학생을 더 학습한다. 규칙 기반 제어기는 학습에도 실행에도 쓰지 않는다.
 
 | 정책 | 관측 | 시드 0~9 | 시드 0~99 | 영상 |
 |---|---|---:|---:|---|
-| 선생 `teacher_s13_v3` (policy_final) | 특권 (실제 큐브 상태, 접촉) | **10/10** | 96/100 | [10회 영상](simulation_teacher.mp4) |
-| 학생 `asym_s13_v1` (policy_best) | 실물과 같음 (카메라 추정, 서보 값, 최근 4스텝) | **7/10** | 74/100 | [10회 영상](simulation_student.mp4) |
+| 선생 `teacher_s13_v3` (policy_final) | 특권 (실제 큐브 상태, 접촉) | **10/10** | 96/100 | `simulation_teacher.mp4` |
+| 학생 `asym_s13_v1` (policy_best) | 실물과 같음 (카메라 추정, 서보 값, 최근 4스텝) | **7/10** | 74/100 | `simulation_student.mp4` |
 
 학생은 시드 100~299에서도 150/200으로, 합계 300회 중 224회(74.7%) 성공했다.
 
@@ -25,7 +25,7 @@
 
 학생 영상에서 실패한 시드는 4, 6, 8이고 모두 시간 초과다. 시드 6과 8은 큐브를 목표까지 옮긴 뒤 놓다가 목표 밖으로 밀어냈다 (각각 17.6 mm, 10.1 mm 초과). 시드 4는 큐브를 들어 올린 단계(LIFTED)에서 시간이 끝났다. 종료 순간 큐브는 목표 안에 있었다. 100회 평가에서도 실패는 대부분 들어 올린 뒤(LIFTED)나 옮기는 중(CARRIED_TO_GOAL)에 나오고, 잡기 단계 실패는 2회뿐이다.
 
-- 영상: [선생 10회](simulation_teacher.mp4) · [학생 10회](simulation_student.mp4) (둘 다 800×328, 20 fps, 1배속)
+- 영상: `simulation_teacher.mp4` · `simulation_student.mp4` (둘 다 800×328, 20 fps, 1배속)
 - [실험 기록](experiment_notes.md): 선생 커리큘럼·보상 수정, 작업면 물리 수정, 관측 이력 증류, 대칭 SAC의 critic 발산, 비대칭 SAC
 - 회차별 평가: [선생 100회](results/teacher_s13_v3/eval100_final/evaluation_episodes.csv) · [학생 100회](results/asym_s13_v1/eval100_best/evaluation_episodes.csv) · [학생 시드 100~299](results/asym_s13_v1/eval200_seeds100-299_best/evaluation_episodes.csv) · [영상 회차 (선생)](results/teacher_s13_v3/video_trials.csv) · [영상 회차 (학생)](results/asym_s13_v1/video_trials.csv)
 - 정책: [선생](policies/teacher_s13_v3_policy_final.zip) · [학생](policies/asym_s13_v1_policy_best.zip)

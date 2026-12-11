@@ -1,24 +1,30 @@
 # 02 · RobotLab SAC Release · 학습
 
+[수업 제공 코드와 달라진 점 · 직접 구현 순서](수업코드_비교와_구현.md)
+
 실물에서 배포 정책부터 실행할 때는 [실습용 모델](../../Model/02_RobotLab_SAC_Release/README.md)을 사용한다. 아래 절차는 학습과 평가를 다시 수행할 때 사용한다. 2~3절은 원래 0 mm SAC 정책을 재구성한다. 12 mm 후속 학습은 저장소 루트에서 [첫 적응 학습](../../Doc/02_RobotLab_SAC_Release/z12_candidate/README.md) → [운반 개선](../../Doc/02_RobotLab_SAC_Release/z12_refined/README.md) → [최종 모델 비교](../../Doc/02_RobotLab_SAC_Release/z12_router90/README.md) 순서로 확인한다.
 
 **소요 시간**은 100만 환경 스텝 SAC 단계에서 CPU 실측 54.7분이었다. 시연 전처리, 초기화, 개방 동작 탐색 및 평가는 별도다.
 
 이 모델은 01번을 기반으로 한다. 매 제어 주기에 센서 이력으로 손끝 XYZ 이동량과 그리퍼 개폐를 직접 출력한다. 수업의 MuJoCo 로봇 모델과 Gymnasium 환경·관측·보상·평가 구성을 사용한다. 손목은 기존 IK 제어기의 큐브 방향 정렬을 사용한다. 메인 SAC Curriculum은 손목 yaw까지 출력한다.
 
+### 어떤 절부터 실행할까?
+
+- **배포된 12 mm 정책을 바로 평가**하려면 [루트 README](../../README.md)의 평가 환경에서 02를 선택한다.
+- **시연부터 온라인 SAC까지 직접 학습**하려면 아래 1절과 2절을 진행한다. 이번 학습의 출력은 `$run/sac/policy_final.zip`이다.
+- **기록된 0 mm 놓기 후보를 재현**하려면 1절에서 환경과 변수를 준비한 뒤 3~4절로 진행한다. 3절은 저장소에 동봉한 이전 가중치 `$prior`와 착지 데이터를 읽는다. 따라서 2절의 학습이 끝날 때까지 기다릴 필요가 없다.
+
 ## 1. WSL 작업 폴더와 Python 3.11 준비
 
-저장소 전체를 받은 뒤 탐색기에서 이 Simulation 하위 폴더를 선택해 Ctrl+Shift+C로 경로를 복사한다. Ubuntu WSL에서 아래 명령을 실행하고 경로를 붙여넣는다. 01번 초기 가중치는 training_data/initial_sac.zip에 포함되어 있다.
+처음이면 [WSL에서 저장소 받기](../../README.md#wsl에서-저장소-받기)를 먼저 실행한다. 같은 WSL 터미널에서 학습 소스로 이동하고, 아래 단계에서 비교할 가중치 경로를 지정한다.
 
 ```bash
-IFS= read -r -p '학습 폴더의 Windows 경로: ' sim_win
-sim=$(wslpath -u "${sim_win//\"/}")
-initial=$(realpath "$sim/training_data/initial_sac.zip")
-prior=$(realpath "$sim/../../Model/02_RobotLab_SAC_Release/policies/policy_release_1000.zip")
-deployed=$(realpath "$sim/../../Model/02_RobotLab_SAC_Release/policies/policy_best.zip")
-work=$(mktemp -d "$HOME/robotlab-release-XXXXXXXX")
-cp -a "$sim/." "$work/"
-cd "$work"
+repo="$HOME/src/RobotLab"
+cd "$repo/Simulation/02_RobotLab_SAC_Release"
+initial="$PWD/training_data/initial_sac.zip"
+prior="$repo/Model/02_RobotLab_SAC_Release/policies/policy_release_1000.zip"
+deployed="$repo/Model/02_RobotLab_SAC_Release/policies/policy_best.zip"
+ls -lh "$initial" "$prior" "$deployed"  # 초기화·비교·0 mm 평가용 가중치 세 개 확인
 ```
 
 Python 3.11이 없으면 시스템 Python으로 설치용 가상환경을 만든 뒤 uv로 3.11을 준비한다. Ubuntu에서 venv 모듈이 빠졌다면 먼저 `sudo apt install python3-venv`를 실행한다.
@@ -43,7 +49,7 @@ mkdir -p outputs
 run=$(mktemp -d "$PWD/outputs/release_XXXXXXXX")
 python -m pick_place.fit_sensor_tree --data demonstrations --output "$run/forest.npz" --split-distance --robust-pose  # 관측 이력에서 동작 단계 전환 학습
 python -m pick_place.fit_pose_heads --initial "$initial" --memory "$run/forest.npz" --data demonstrations --out "$run/initial"  # 01번 정책에서 손끝·그리퍼 출력 초기화
-python -m pick_place.train_history_sac --initial "$run/initial/policy_best.zip" --data demonstrations --out "$run/sac" --guarded --online --seed 804 --device cpu  # 실제 환경 전이 100만 개와 SAC 업데이트 30,000회
+python -m pick_place.train_history_sac --initial "$run/initial/policy_best.zip" --data demonstrations --out "$run/sac" --guarded --online --seed 804 --device cpu  # 시뮬레이션 환경 전이 100만 개와 SAC 업데이트 30,000회
 python -m pick_place.search_release --release-motion --initial "$run/sac/policy_final.zip" --out "$run/release" --rounds 5 --seed 808 --workers 2  # 개방 시점과 손끝 이동을 보상으로 추가 탐색
 ```
 
@@ -73,11 +79,11 @@ python -m pick_place.assess_million --policy "$tune/selected/policy_best.zip" --
 python -m pick_place.record_video --policy "$tune/selected/policy_best.zip" --seeds 0-9 --output "$tune/video/simulation.mp4"  # 시드 10회의 전체 동작 녹화
 ```
 
-현재 배포 정책의 시드 0~9 영상 경로는 `Doc/02_RobotLab_SAC_Release/validation_1800/recording/simulation.mp4`다.
+이전 0 mm 정책의 시드 0~9 영상 경로는 `Doc/02_RobotLab_SAC_Release/validation_1800/recording/simulation.mp4`다.
 
 ## 추가 실험 · 카메라 오차·큐브 질량·접촉 마찰 복합 시험
 
-한 회차에 세 조건을 함께 바꾼다. 위치와 각도에 오차가 섞인 관측을 정책에 주고, 성공 여부는 시뮬레이터의 실제 큐브와 그리퍼 상태로 판정한다. 배포 정책은 고정 복합에서 312/320, 후보 선정 후 별도 시드에서 6,192/6,400 (96.75%)을 기록했다. 아래 명령은 매 회차 누적 성공/시도 횟수를 출력한다.
+한 회차에 세 조건을 함께 바꾼다. 위치와 각도에 오차가 섞인 관측을 정책에 주고, 성공 여부는 시뮬레이터의 실제 큐브와 그리퍼 상태로 판정한다. 이 절의 0 mm 정책은 고정 복합에서 312/320, 후보 선정 후 별도 시드에서 6,192/6,400 (96.75%)을 기록했다. 아래 명령은 매 회차 누적 성공/시도 횟수를 출력한다.
 
 ```bash
 python -m pick_place.benchmark --policy "$deployed" --start-seed 1700000 --trials 320  # 기본 복합 벤치마크
@@ -91,7 +97,7 @@ python -m pick_place.benchmark --policy "$deployed" --start-seed 1700000 --trial
 ```bash
 pair=$(mktemp -d "$PWD/outputs/paired_XXXXXXXX")
 python -m pick_place.assess_million --policy "$prior" --out "$pair/prior" --start-seed 1453000000 --trials 6400 --workers 4  # 이전 배포 정책 평가
-python -m pick_place.assess_million --policy "$deployed" --out "$pair/current" --start-seed 1453000000 --trials 6400 --workers 4  # 현재 배포 정책을 동일한 조건에서 평가
+python -m pick_place.assess_million --policy "$deployed" --out "$pair/current" --start-seed 1453000000 --trials 6400 --workers 4  # 0 mm 정책을 동일한 조건에서 평가
 python -m pick_place.compare_paired --baseline "$pair/prior" --candidate "$pair/current" --out "$pair/paired.json"  # 같은 시드끼리 성공·실패 비교
 python -m pick_place.report_regions --baseline "$pair/prior" --candidate "$pair/current" --out "$pair/regions.csv"  # 질량·마찰과 초기 위치별로 비교
 ```

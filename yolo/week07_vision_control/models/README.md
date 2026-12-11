@@ -1,13 +1,11 @@
-# 학습 모델 저장 위치
+# Jetson에서 읽는 YOLO 모델
 
-이 폴더에는 실습에서 학습한 모델을 저장한다.
-팀별 촬영 데이터로 학습한 모델은 포함하지 않는다.
+이 폴더에는 저장소의 기본 검출 가중치 `vision_pose_best.pt`와 그 가중치에 대응하는 `vision_pose_best.vision.json`이 들어 있다. JSON에는 클래스 순서, 각 클래스의 점 기준, 영상 크기(640×480)가 기록돼 있다. 현장 모델을 교체할 때는 학습 결과로 생성된 두 파일을 함께 배치한다.
 
-실행 폴더 `~/week7`의 세 도구로 수집·학습을 수행하면 다음 파일을 생성한다.
+| 파일 | 사용하는 단계 |
+|---|---|
+| `yolo/yolo11n-pose.pt` | 새 YOLO 학습을 시작할 때 읽는 초기 가중치 |
+| 이 폴더의 `vision_pose_best.pt`와 `.vision.json` | 상단 카메라 검출 및 큐브 자세 계산 |
+| `cube_vision/config/top_camera_calibration.yaml` (비전 작업 폴더 기준) | 해당 카메라 설치에서 측정한 픽셀을 작업판 좌표로 변환 |
 
-- vision_pose_best.pt
-- vision_pose_best.vision.json
-
-두 파일의 클래스·tip 기준·영상 크기가 config/vision.yaml과 일치해야 한다.
-모델을 생성하거나 교체한 뒤에는 패키지를 다시 빌드한다.
-사전학습 yolo11n-pose.pt는 실행 폴더 `~/week7`의 최상위에 있으며 추론용 학습 모델과 다르다.
+기본 모델부터 확인하려면 ONESHOT을 따라 Jetson에 복사하고 배정 색상과 현장 보정을 확인한다. 새로 학습하면 `yolo_finetune.py`가 학습 결과의 `best.pt`를 이 폴더에 복사하고 JSON도 갱신한다. 기존 모델로 돌아갈 계획이라면 두 파일을 함께 보관한다. [촬영·학습·보정](../../README.md) · [Jetson 실행](../../../ONESHOT.md)

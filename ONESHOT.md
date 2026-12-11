@@ -1,16 +1,58 @@
 # ONESHOT · 01/02 실물 한 회차
 
-**준비물** · Windows PC의 RobotLab 저장소와 WSL, 수업용 Jetson(ROS 2, week6 드라이버, week7 비전 환경), 상단 카메라, 작업판, 배정 색상의 25 mm 큐브. 아래 블록은 표시된 장치와 터미널에서 한 줄씩 실행한다. 진행 중 오류가 나오면 해당 단계의 정상 출력을 먼저 확인한다.
+**준비물** · Git을 사용할 수 있는 Ubuntu WSL, 수업용 Jetson(ROS 2, week6 드라이버, week7 비전 환경), 상단 카메라, 작업판, 배정 색상의 25 mm 큐브. 아래 블록은 표시된 장치와 터미널에서 한 줄씩 실행한다. 진행 중 오류가 나오면 해당 단계의 정상 출력을 먼저 확인한다.
+
+| 어디서 | 작업 위치 | 완료 확인 |
+|---|---|---|
+| PC의 Ubuntu WSL | `~/src/RobotLab` | 0절 SSH 결과가 Jetson의 장비 이름·계정과 같고 1절 전송이 끝난다. |
+| Jetson 비전 터미널 A | `~/robotlab-field/vision` | 보정 확인점에서 XY가 맞고 C에서 `/vision/cube/pose`가 수신된다. |
+| Jetson 팔 드라이버 B와 점검 C | B는 `~/robotlab-field/01`, C는 어느 폴더든 가능 | C에서 관절 여섯 개와 그리퍼 부하가 수신된다. 두 모델 모두 같은 드라이버를 쓴다. |
+| Jetson 정책 터미널 D | `~/robotlab-field/01` 또는 `02` | 7절에서 선택한 정책으로 관절 목표 미리보기가 나온다. |
+
+## 0. PC와 Jetson 연결 확인 · 파일 복사 전
+
+4주차 제공 자료 `practice.md` 1-2절(IP·Ping)과 `lecture.md` 3절(WSL2·ROS 네트워크)을 따른다. 4주차 강의 슬라이드 23쪽에 따라 **Jetson의 Ethernet 포트 → 랜선 → USB–Ethernet 어댑터 → PC의 USB 포트** 순서로 연결한다. 로봇팔과 Jetson 사이에는 별도의 USB 시리얼 케이블을 쓴다.
+
+**① Jetson 본체에 연결한 화면과 키보드**에서 터미널을 열고 실행한다.
+
+```bash
+whoami                 # SSH 로그인에 사용할 Jetson 계정
+hostname               # SSH 연결 후 대조할 장비 이름
+hostname -I            # 대문자 I. Jetson에 할당된 IP 주소 목록
+ip -br -4 addr show up # 활성 인터페이스별 IPv4 주소
+```
+
+주소가 여러 개면 방금 랜선을 꽂은 Jetson 유선 LAN 인터페이스 행의 IPv4를 고른다. 예를 들어 해당 행이 `192.168.10.42/24`면 입력할 주소는 `192.168.10.42`다. `lo`의 `127.0.0.1`과 Docker 브리지 주소는 제외한다. 네트워크를 바꿨다면 다시 확인한다.
+
+**② PC의 Ubuntu WSL 터미널**에서 아래 명령을 실행한다. 이후 1절의 파일 복사까지 이 창을 사용한다.
+
+```bash
+read -r -p 'Jetson에서 확인한 IPv4: ' jetson_ip
+read -r -p 'Jetson에서 whoami로 확인한 계정: ' jetson_user
+jetson="${jetson_user}@${jetson_ip}"
+ping -c 3 "$jetson_ip"                       # 실습망에서 Jetson 응답 확인
+ssh -o ConnectTimeout=5 "$jetson" 'hostname; whoami'  # Jetson 이름·계정 출력 후 WSL로 복귀
+```
+
+SSH 출력이 ①의 장비 이름·계정과 같으면 파일을 복사할 수 있다. 처음 접속해 호스트 키 확인이 뜨면 실습 장비의 키인지 확인한 뒤 진행한다. Ping 응답이 없어도 SSH가 성공하면 복사를 진행할 수 있다. SSH가 시간 초과면 두 장비의 네트워크와 IP를, `Connection refused`면 Jetson에서 `systemctl status ssh`를, `Permission denied`면 로그인 계정과 인증 수단을 확인한다.
 
 ## 1. PC의 WSL에서 실습 폴더 복사
 
-탐색기에서 **RobotLab 루트 폴더**를 선택하고 Ctrl+Shift+C로 경로를 복사한다. Jetson 수업 계정과 주소를 입력한다. 아래 경로는 이번 실습용이다. Jetson에 같은 폴더가 이미 있으면 현장에서 변경한 모델이나 설정을 별도 보관한 뒤 다시 복사한다.
+Ubuntu WSL의 Bash에서 처음 한 번 실행한다. 01·02 모델과 현장 실행 안내가 함께 있는 `kmwook03/RobotLab`의 `main` 브랜치를 사용한다.
 
 ```bash
-IFS= read -r -p '복사한 RobotLab Windows 경로: ' win
-cd -- "$(wslpath -u "${win//\"/}")"
-test -f ONESHOT.md && pwd                       # 저장소 루트 확인
-read -r -p 'Jetson 사용자@주소: ' jetson
+mkdir -p "$HOME/src"
+cd "$HOME/src"
+git clone --depth 1 --single-branch --branch main https://github.com/kmwook03/RobotLab.git RobotLab
+```
+
+이미 이 브랜치를 복제했다면 다음 블록부터 시작한다.
+
+0절에서 확인한 `$jetson`을 같은 WSL 터미널에서 사용한다. 새 터미널을 열었다면 0절 ②를 다시 실행한다. 아래 명령은 Jetson 계정의 홈에 `robotlab-field`를 만든다. 같은 이름의 폴더가 이미 있으면 복사 전에 현장에서 수정한 정책과 보정 파일을 보관한다.
+
+```bash
+cd "$HOME/src/RobotLab"
+test -f ONESHOT.md && pwd  # WSL 저장소 위치 확인
 ssh "$jetson" 'mkdir -p ~/robotlab-field/{01,02,vision}'
 rsync -a Model/01_RobotLab_SAC_Curriculum/ "$jetson:robotlab-field/01/"
 rsync -a --exclude=candidates Model/02_RobotLab_SAC_Release/ "$jetson:robotlab-field/02/"
@@ -21,28 +63,57 @@ ssh "$jetson"                                    # 이후 명령은 Jetson에서
 
 02의 마지막 복사 명령이 정책 입력과 제어기 높이 하한을 같은 12 mm로 맞춘다. 현장 사진으로 새 YOLO를 학습하려면 [사진 수집·라벨·학습 안내](yolo/docs/week7_practice.md)를 따른 뒤 학습한 `.pt`와 같은 이름의 `.vision.json`을 `~/robotlab-field/vision/week07_vision_control/models/`에 배치한다. 아래 기본 파일명은 `vision_pose_best.pt`다.
 
+## Jetson 터미널에서 ROS 환경 확인
+
+2절 설치 터미널과 4~7절의 A~D 터미널을 **새로 열 때마다** 먼저 `command -v ros2`를 실행한다. 경로가 출력되면 아래 설치 파일 검색을 건너뛰고 이 절의 조별 ROS 통신 설정을 적용한다. 출력이 비어 있으면 아래 명령으로 이 Jetson에 설치된 환경 파일을 찾는다.
+
+```bash
+find /opt/ros "$HOME" -name setup.bash -print 2>/dev/null
+```
+
+수업 7주차 실습 자료에서 기본 ROS 환경 예시는 `~/ros2_base/install/setup.bash`다. 시스템 설치에서는 `/opt/ros/humble/setup.bash`일 수 있다. 출력에서 실제 ROS 기본 설치 파일의 **절대 경로**를 복사해 입력한다. `source`는 그 터미널에 ROS 명령·패키지 검색 경로를 적용한다. 해당 설치 파일이 없다면 실습 PC의 ROS 설치 위치를 먼저 확인한다.
+
+```bash
+IFS= read -r -p '이 Jetson의 ROS 기본 setup.bash 절대 경로: ' ros_setup
+test -f "$ros_setup" && source "$ros_setup"
+command -v ros2                              # 경로가 출력되면 준비 완료
+```
+
+**4주차 ROS 통신 설정.** 새로 연 Jetson ROS 터미널(A~D 포함)에서 아래 값을 적용한다. PC의 WSL에서 ROS 토픽까지 확인할 때는 그 WSL 터미널에서도 설치된 ROS 환경을 먼저 적용하고 아래 세 값을 동일하게 설정한다. 13은 이 저장소 팀 번호이며, 실습실에서 별도로 배정한 도메인이 있으면 양쪽 모두 그 값을 사용한다.
+
+```bash
+export ROS_DOMAIN_ID=13
+export ROS_LOCALHOST_ONLY=0
+export RMW_IMPLEMENTATION=rmw_fastrtps_cpp
+```
+
 ## 2. Jetson에서 최초 1회 설치
+
+**2-1. 팔 정책 환경.** 1절 마지막의 SSH로 접속한 Jetson에서 실행한다. 시스템 Python으로 가상환경을 만드는 이유는 ROS의 Python 모듈인 `rclpy`도 함께 불러오기 위해서다.
 
 ```bash
 cd ~/robotlab-field
-source ~/ros2_base/install/setup.bash
-source ~/week6/install/setup.bash
-ros2 pkg prefix week06_ee_control                 # week6 드라이버 설치 경로
 /usr/bin/python3 -m venv --system-site-packages ~/robotlab-field/policy-env
 source ~/robotlab-field/policy-env/bin/activate
 python -m pip install torch==2.9.1 --index-url https://download.pytorch.org/whl/cpu
 python -m pip install -r 01/requirements-robot.txt -r 02/requirements-robot.txt
 python -c 'import rclpy, mujoco, torch, stable_baselines3; print(mujoco.__version__)'
 deactivate
+```
+
+**2-2. 카메라 환경.** 바로 위에서 MuJoCo 버전이 출력되면, 같은 Jetson에서 비전 폴더로 이동한다. 입력할 경로는 수업에서 Ultralytics를 설치한 가상환경이다. 어느 환경인지 모르면 `find "$HOME" -path '*/bin/activate' -print`로 후보를 확인한다. 입력하는 것은 끝의 `/bin/activate`를 뺀 폴더 경로다.
+
+```bash
 cd ~/robotlab-field/vision
-source ~/week7/.venv/bin/activate
+IFS= read -r -p '이 Jetson의 YOLO 가상환경 폴더 절대 경로: ' vision_env
+test -f "$vision_env/bin/activate" && source "$vision_env/bin/activate"
 python -c 'import rclpy, cv2, ultralytics; print(ultralytics.__version__)'
 colcon build --base-paths week07_vision_control cube_vision --symlink-install --packages-select week07_vision_control cube_vision
 source install/setup.bash
 ros2 pkg prefix cube_vision                       # 이번 vision/install 아래 경로
 ```
 
-정상 출력은 MuJoCo 3.11.0, Ultralytics 8.3.253, colcon 두 패키지 완료다. `~/week7/.venv`가 없거나 import가 실패하면 [week7 환경 설치](yolo/docs/week7_practice.md)의 Python 패키지 설치 절차를 먼저 마친다. Jetson NVIDIA torch를 재사용하는 대안은 [01 설치 안내 2.2절](Model/01_RobotLab_SAC_Curriculum/실물_실습안내.md)에 있다.
+정상 출력은 MuJoCo 3.11.0, Ultralytics 8.3.253, colcon 두 패키지 완료다. 수업용 비전 가상환경이 없거나 import가 실패하면 [week7 환경 설치](yolo/docs/week7_practice.md)의 Python 패키지 설치 절차를 먼저 마친다. Jetson NVIDIA torch를 재사용하는 대안은 [01 설치 안내 2.2절](Model/01_RobotLab_SAC_Curriculum/실물_실습안내.md)에 있다.
 
 ## 3. 같은 카메라 설치에서 보정
 
@@ -50,33 +121,39 @@ ros2 pkg prefix cube_vision                       # 이번 vision/install 아래
 
 ```bash
 cd ~/robotlab-field/vision
-source ~/week7/.venv/bin/activate
+IFS= read -r -p '이 Jetson의 YOLO 가상환경 폴더 절대 경로: ' vision_env
+test -f "$vision_env/bin/activate" && source "$vision_env/bin/activate"
 python cube_calibrate.py                          # 안내된 작업판 8점에서 큐브 중심을 맞추고 Space
 python cube_calibrate.py --check                  # 별도 실측점에 놓고 XY·yaw 대조, 확인 후 종료
 ```
 
-RMS 목표는 3 mm 이하이다. 이전 위치에서 60 mm 옮겼는데 기록된 픽셀이 거의 같으면 큐브와 YOLO 상자가 함께 움직였는지 다시 확인한다. 카메라 위치·해상도가 같고 해당 설치에서 검증한 보정 파일이 있으면 `--check`부터 한다.
+첫 번째 명령은 보정 파일을 저장하고 두 번째 명령은 그 파일로 현재 좌표를 표시한다. 예를 들어 X 방향으로 60 mm 옮겼다면 표시된 X 차이가 약 0.060 m이고 Y 변화는 작은지 본다. 확인을 마치면 보정 창을 종료해 A가 카메라를 열 수 있게 한다. RMS 목표는 3 mm 이하이다. 이전 위치에서 60 mm 옮겼는데 기록된 픽셀이 거의 같으면 큐브와 YOLO 상자가 함께 움직였는지 다시 확인한다. 카메라 위치·해상도가 같고 해당 설치에서 검증한 보정 파일이 있으면 `--check`부터 한다.
 
 ## 4. 터미널 A · 카메라 켜기
 
-A~D는 **같은 Jetson 계정에서 별도로 연 터미널**이다. 조별 ROS_DOMAIN_ID를 쓰는 수업이면 네 터미널 모두 같은 값을 적용한다.
+A~D는 **같은 Jetson 계정에서 별도로 연 터미널**이다. PC에서 조작한다면 WSL 탭마다 0절에서 확인한 계정과 주소로 SSH 접속한다. 셸 변수와 가상환경은 탭마다 별도로 설정한다. A와 B는 실행한 채로 두고 C에서 관측값과 시작·정지 신호를 다룬다. 조별 ROS_DOMAIN_ID를 쓰는 수업이면 네 터미널 모두 같은 값을 적용한다.
 
 ```bash
 cd ~/robotlab-field/vision
-source ~/ros2_base/install/setup.bash
-source ~/week7/.venv/bin/activate
+IFS= read -r -p '이 Jetson의 YOLO 가상환경 폴더 절대 경로: ' vision_env
+test -f "$vision_env/bin/activate" && source "$vision_env/bin/activate"
 source install/setup.bash
 ros2 launch cube_vision cube_vision.launch.py python_executable:="$(command -v python3)" config_path:="$PWD/week07_vision_control/config/vision.yaml" model_path:="$PWD/week07_vision_control/models/vision_pose_best.pt" cube_config_path:="$PWD/cube_vision/config/cube_pose.yaml" calibration_path:="$PWD/cube_vision/config/top_camera_calibration.yaml"
 ```
 
 ## 5. 터미널 B · 부하를 읽는 팔 드라이버 켜기
 
-기존 week6 arm_driver가 같은 직렬 포트를 사용 중이면 먼저 종료한다.
+기존 week6 arm_driver가 같은 직렬 포트를 사용 중이면 먼저 종료한다. 이 터미널에서 `ros2 pkg prefix week06_ee_control`을 실행한다. 패키지 경로가 출력되면 아래 확인 블록을 건너뛰고 드라이버를 실행한다. `Package not found`이면 6주차 팔 드라이버를 빌드한 워크스페이스의 환경을 적용한다. 7주차 실습 자료의 예시는 `~/week6/install/setup.bash`이며 실제 설치 위치는 장비마다 다를 수 있다.
+
+```bash
+find "$HOME" -path '*/install/setup.bash' -print
+IFS= read -r -p '6주차 팔 드라이버 워크스페이스의 setup.bash 절대 경로: ' arm_setup
+test -f "$arm_setup" && source "$arm_setup"
+ros2 pkg prefix week06_ee_control             # 설치 경로가 출력된 뒤 아래로 진행
+```
 
 ```bash
 cd ~/robotlab-field/01
-source ~/ros2_base/install/setup.bash
-source ~/week6/install/setup.bash
 source ~/robotlab-field/policy-env/bin/activate
 python -m pick_place.arm_driver_load              # 관절각과 그리퍼 부하 발행
 ```
@@ -84,7 +161,6 @@ python -m pick_place.arm_driver_load              # 관절각과 그리퍼 부�
 ## 6. 터미널 C · 입력 확인
 
 ```bash
-source ~/ros2_base/install/setup.bash
 ros2 topic echo --once /vision/cube/pose          # frame_id: base_link, XY 단위 m
 ros2 topic echo --once /joint_states              # 이름·위치 6개와 그리퍼 effort
 ros2 topic info -v /joint_targets                 # week6는 sensor_msgs/msg/JointState 구독
@@ -92,10 +168,23 @@ ros2 topic info -v /joint_targets                 # week6는 sensor_msgs/msg/Joi
 
 큐브를 시작 영역에 둔다. 배포된 `robot_params.yaml`은 측정에 쓴 팔의 값이다. 이번 팔의 관절 순서·영점·회전 방향·그리퍼 부하를 [관절 점검과 준비 자세](Model/01_RobotLab_SAC_Curriculum/실물_실습안내.md) 4~5절로 확인하고, 빈 그리퍼를 연 준비 자세로 둔다.
 
+### PC의 WSL에서도 Jetson 관절값 수신 확인
+
+4주차 `practice.md` 4~5절의 Jetson 발행 → WSL 구독 시험이다. 이 안내에서는 5절에서 실행한 팔 드라이버가 `/joint_states`를 발행한다. Jetson 터미널 C에서 관절값을 확인한 다음, **PC에 새 Ubuntu WSL 터미널**을 열고 진행한다. SSH로 로그인한 창에서 실행하면 Jetson 내부 수신만 검사하게 된다. 카메라와 정책을 모두 Jetson에서 실행하고 WSL에는 ROS가 없는 구성에서는 0절의 SSH 확인으로 파일 전송을 검증하고, 토픽 점검은 Jetson의 6절을 사용한다.
+
+WSL에 설치된 ROS 2 환경을 적용하고 위의 조별 ROS 설정을 맞춘 뒤 실행한다.
+
+```bash
+command -v ros2                              # PC의 WSL에서 ROS 명령 확인
+ros2 topic list -t                           # /joint_states와 sensor_msgs/msg/JointState 확인
+ros2 topic echo --once /joint_states         # Jetson에서 발행한 관절 이름·위치 한 건 수신
+```
+
+SSH는 되는데 WSL에서 토픽이 보이지 않으면 먼저 Jetson C에서 발행 여부를 확인한다. 이어 양쪽 터미널의 도메인·localhost·RMW 값을 대조한다. 4주차 실습은 WSL2의 `networkingMode=mirrored`와 실습망의 인바운드 통신 허용을 사용한다(`practice.md` 1-1절). WSL 네트워크 설정 변경에는 재시작이 필요하므로 실행 중인 WSL 작업을 마친 뒤 적용한다. 토픽 이름만 보이고 메시지가 없으면 `ros2 topic info -v /joint_states`에서 발행자와 QoS를 확인한다. 수신을 종료하려면 Ctrl+C를 누른다.
+
 ## 7. 터미널 D · 모델 하나 선택 후 미리보기
 
 ```bash
-source ~/ros2_base/install/setup.bash
 source ~/robotlab-field/policy-env/bin/activate
 read -r -p '정책 번호 (01 또는 02): ' model
 case "$model" in 01) policy=policies/asym_s13_v1_policy_best.zip ;; 02) policy=policies/policy_z12_router90.zip ;; *) echo '01 또는 02를 입력하세요';; esac
@@ -141,23 +230,4 @@ ros2 topic pub --once /safety/torque_enable std_msgs/msg/Bool "{data: false}"
 
 ## 선택 · 실습실에 가기 전 WSL 시뮬레이션 확인
 
-WSL에서 1절과 같은 방법으로 저장소 루트로 이동한다. 아래 명령은 새 작업 폴더에서 02의 최종 모델로 시드 0~9를 평가한다. 01을 평가하려면 복사 단계에서 01 모델 폴더만 복사하고, 마지막 명령의 정책을 `policies/asym_s13_v1_policy_best.zip`으로 바꾼다.
-
-```bash
-repo="$PWD"
-work=$(mktemp -d "$HOME/robotlab-check-XXXXXXXX")
-cp -a "$repo/Model/02_RobotLab_SAC_Release/." "$work/"
-cp -a "$work/candidates/z12/"{config,models,policies} "$work/"
-cd "$work"
-python3 -m venv .bootstrap
-.bootstrap/bin/python -m pip install uv
-.bootstrap/bin/uv python install 3.11
-.bootstrap/bin/uv venv --python 3.11 --seed .venv
-source .venv/bin/activate
-python -m pip install torch==2.9.1 --index-url https://download.pytorch.org/whl/cpu
-python -m pip install -r requirements-robot.txt
-OMP_NUM_THREADS=1 python -m pick_place.evaluate --policy policies/policy_z12_router90.zip --seeds 0-9 --output-dir outputs/check
-cat outputs/check/evaluation_summary.json       # successes, episodes, success_rate 확인
-```
-
-저장소의 02 검증 기록은 10/10이다. 실습 PC 실행 결과는 위 명령이 새로 작성한 JSON에서 확인한다.
+[루트 README의 WSL 설치·평가](README.md)에서 모델 번호를 선택한다. 시드 0~9의 성공 횟수, 회차별 종료 사유, 녹화 파일 경로까지 같은 작업 폴더에서 확인할 수 있다.
