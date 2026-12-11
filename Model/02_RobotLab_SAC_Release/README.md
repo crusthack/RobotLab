@@ -24,20 +24,24 @@
 split,seen_x_m,seen_y_m,base_x_m,base_y_m
 ```
 
-3. WSL 런타임을 준비한 터미널에서 다음 명령을 실행한다. `check_before_rmse_mm`와 `check_after_rmse_mm`, 최대 오차를 비교해 별도로 둔 점에서도 오차가 줄었는지 확인한다. 회전·이동 보정으로 개선되지 않으면 표시점 대응과 기본 카메라 보정을 재확인한다.
+3. 12 mm 설정을 적용한 모델 폴더에서 정책 가상환경을 활성화한다. 아래 명령은 방금 작성한 `board_landmarks.csv`가 있는 위치에서 실행한다. `check_before_rmse_mm`와 `check_after_rmse_mm`, 최대 오차를 비교해 별도로 둔 점에서도 오차가 줄었는지 확인한다. 회전·이동 보정으로 개선되지 않으면 표시점 대응과 기본 카메라 보정을 재확인한다.
 
 ```bash
+mkdir -p outputs
 cal_dir=$(mktemp -d "$PWD/outputs/board_calibration_XXXXXXXX")
-"$py" -Es -m pick_place.planar_calibration --landmarks board_landmarks.csv --out "$cal_dir/correction.json"  # 작업판 표시점으로 평면 회전·이동 추정 및 검사용 점의 오차 출력
-"$py" -Es -m pick_place.check_field_replay --policy policies/policy_z12_router90.zip --calibrated-inputs  # 시뮬레이터에서 보정값을 거친 실습용 입력과 기준 행동 비교
+python -m pick_place.planar_calibration --landmarks board_landmarks.csv --out "$cal_dir/correction.json"  # 작업판 표시점으로 평면 회전·이동 추정 및 검사용 점의 오차 출력
+python -m pick_place.check_field_replay --policy policies/policy_z12_router90.zip --calibrated-inputs  # 시뮬레이터에서 보정값을 거친 실습용 입력과 기준 행동 비교
 ```
 
 표시점 관측에 축별 표준편차 1 mm인 잡음을 넣은 시뮬레이션에서는 같은 보정 오차 배치에서 네 점을 사용한 후 310/320이 성공했다. 보정 전은 240/320이었다. 실제 장비에서는 검사용 점에서 직접 측정한 오차를 기준으로 판단한다.
 
-4. 검사용 표시점에서 오차 감소를 확인한 뒤, 실습 드라이버를 시작할 터미널에서 아래 한 줄을 실행한다. 다음 절의 예제가 해당 파일을 읽는다. ROS 발행기에서 이미 같은 보정을 적용한다면 환경 변수를 비워 두어 변환이 한 번만 적용되게 한다. 카메라나 작업판을 옮겼다면 표시점을 다시 측정한다.
+`realpath "$cal_dir/correction.json"`으로 결과 파일의 절대 경로를 확인한다. 첫 명령의 오차 지표는 현장 표시점에 대한 결과이고, 두 번째 재생 검사는 코드가 생성한 보정 입력으로 정책의 동작을 확인하는 별도 시뮬레이션이다.
+
+4. 검사용 표시점에서 오차 감소를 확인한 뒤, 실습 드라이버를 시작할 터미널에서 아래 한 줄을 실행한다. WSL에서 만든 파일을 Jetson에서 사용한다면 먼저 그 파일을 Jetson에 복사한다. 다음 절의 Python 예제가 환경 변수로 지정한 파일을 읽는다. ROS 발행기에서 이미 같은 보정을 적용한다면 환경 변수를 비워 두어 변환이 한 번만 적용되게 한다. 카메라나 작업판을 옮겼다면 표시점을 다시 측정한다.
 
 ```bash
-export ROBOTLAB_BOARD_CALIBRATION="$cal_dir/correction.json"  # 이번 설치에서 확인한 보정 파일 선택
+IFS= read -r -p '드라이버가 실행되는 장비에서 correction.json의 절대 경로: ' correction
+test -f "$correction" && export ROBOTLAB_BOARD_CALIBRATION="$correction"
 ```
 
 ### 실물에서 카메라와 관절 관측을 같은 정책에 연결하기
@@ -83,4 +87,3 @@ def next_action(field, now_s, new_pose, joints, grasp_xyz, opening, held, applie
 `next_action`은 네 개의 수를 반환한다. 앞 세 값은 손끝 XYZ의 한 주기 이동 한도(8, 8, 6 mm)에 대한 비율이고 네 번째 값이 양수이면 그리퍼를 닫는다. 실습 드라이버에서 관절 영점·방향과 서보 부하의 기준을 확인하고, 모터를 끈 상태에서 입력과 출력부터 기록한다. 모터 구동·비상 정지·통신 끊김 처리는 현장 드라이버가 담당한다.
 
 이전 0 mm 배포 정책 영상 경로는 `Doc/02_RobotLab_SAC_Release/validation_1800/recording/simulation.mp4`이다.
-

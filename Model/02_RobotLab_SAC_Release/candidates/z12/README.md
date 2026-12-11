@@ -2,7 +2,7 @@
 
 실습 기본값은 `policy_z12_router90.zip`이다. [ONESHOT](../../../../ONESHOT.md) 1절의 복사 명령이 필요한 파일을 배치한다. 아래는 개발 순서별 체크포인트다.
 
-Sub 배포 폴더를 별도 작업 경로에 복사한 뒤 이 후보의 config, models, policies 내용을 같은 상대 경로에 덧씌운다. 원래 Sub 폴더는 유지한다. 새 정책 파일명은 policies/policy_z12.zip이다. config/config.yaml의 파지점 높이 하한은 12 mm이며 models/physicai_arm.xml은 Main 작업판 물성을 사용한다. 정책만 복사하면 관측 정규화와 제어기 한계가 학습 환경과 달라진다. 해당 구성으로 실물 실행기의 체크포인트 로딩과 두 높이 하한을 확인했다. 실물 구동 전 단계의 실험 후보다.
+Sub 배포 폴더를 별도 작업 경로에 복사한 뒤 이 후보의 config, models, policies 내용을 같은 상대 경로에 덧씌운다. 원래 Sub 폴더는 유지한다. 첫 12 mm 후보의 파일명은 `policies/policy_z12.zip`이고, 현재 실습용 최종 파일은 `policies/policy_z12_router90.zip`이다. config/config.yaml의 파지점 높이 하한은 12 mm이며 models/physicai_arm.xml은 Main 작업판 물성을 사용한다. 정책만 복사하면 관측 정규화와 제어기 한계가 학습 환경과 달라진다. 해당 구성으로 실물 실행기의 체크포인트 로딩과 두 높이 하한을 확인했다. 실물 구동 전 단계의 실험 후보다.
 
 [학습 및 시뮬레이션 평가](../../../../Doc/02_RobotLab_SAC_Release/z12_candidate/README.md)
 

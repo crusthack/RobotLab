@@ -1,14 +1,18 @@
 # yolo — 탑 카메라 큐브 인식 (실물)
 
+[수업 제공 코드와 달라진 점 · 직접 구현 순서](수업코드_비교와_구현.md)
+
 팔 정책과 카메라를 함께 실행하는 순서는 [ONESHOT](../ONESHOT.md)에 있다. 이 문서는 큐브 검출·좌표 변환과 작업판 보정을 설명한다.
 
 탑 카메라 영상에서 **7주차 YOLO Pose 검출기(`week07_vision_control`)**로 큐브(`cube1`)의 Box를 찾고,
 프로젝트 층(`cube_vision`)이 보정한 homography와 Box 안 색상 분할로 **로봇 base_link 기준 큐브 중심 xy와 yaw**를
 계산한다. 이 출력은 시뮬레이션 perception의 `CubeDetection`(xy, yaw, 촬영 시각)과 같은 의미라서
-05 정책(`pick_place.ros_node`)의 큐브 관측으로 쓴다.
+01·02 중 선택한 팔 정책의 큐브 관측으로 쓴다. 두 정책 모두 같은 카메라 노드를 사용한다.
 
 수업 문서는 [수업](docs/week7_lecture.md) · [실습](docs/week7_practice.md)에 있다
 (Jetson 환경 설치 절차는 실습 문서 1절을 그대로 따른다).
+
+[큐브 박스·집게 오탐 개선 실험안](docs/라벨_개선_실험안.md)에는 촬영·라벨 기준과 팔 전체 클래스를 추가하는 비교 방법을 정리했다.
 
 ## 구조
 
@@ -19,16 +23,16 @@
                  ├─ week7 토픽 그대로: /vision/<class>/pixel·detected·confidence·bbox, /vision/debug_image
                  └─ cube1 Box 중심 ─(homography)─▶ xy,  Box 안 HSV 분할 윤곽 ─(homography + minAreaRect)─▶ yaw
                                               ▼
-                                       /vision/cube/pose ─▶ 05 pick_place.ros_node
+                                       /vision/cube/pose ─▶ 01 또는 02의 pick_place.ros_node
 ```
 
 - **`week07_vision_control/`** — 7주차 수업 코드 그대로 (수정하지 않음). 클래스·카메라·학습·추론 설정
-  (`config/vision.yaml`)과 학습 모델(`models/vision_pose_best.pt` + `.vision.json`)은 여기 하나만 둔다.
+  (`config/vision.yaml`)과 학습 모델(`models/vision_pose_best.pt` + `.vision.json`)의 기본 로드 위치가 이 패키지에 있다.
   촬영·학습 도구(`yolo_dataset_tool.py`, `yolo_finetune.py`, `yolo_pose_live.py`)도 이 패키지를 쓴다.
 - **`cube_vision/`** — 프로젝트 층. 모델·클래스 설정을 따로 갖지 않고 week7 검출 결과에 보정과 yaw만 더한다.
 
 ```text
-yolo/                          # Jetson에서는 ~/yolo 처럼 이 폴더를 그대로 복사해 실행 폴더로 쓴다
+yolo/                          # ONESHOT이 Jetson의 ~/robotlab-field/vision 으로 복사한다
 ├── yolo_dataset_tool.py       # (week7) 촬영·라벨링·train/val 분할
 ├── yolo_finetune.py           # (week7) Jetson GPU 파인튜닝
 ├── yolo_pose_live.py          # (week7) 실시간 픽셀 검출 확인 (ROS 없이)
@@ -61,18 +65,28 @@ yolo/                          # Jetson에서는 ~/yolo 처럼 이 폴더를 그
 
 ## 순서
 
-환경은 매번 `docs/week7_practice.md` 1절처럼 적용한다 (`~/week7`을 이 폴더 위치로 바꿔서).
-
-### 1. 촬영·라벨링, 2. 학습 (week7 그대로)
+아래 명령은 ONESHOT 1절에서 파일을 복사한 Jetson에서 실행한다. 수업 자료의 `~/week7`은 수업용 작업 위치다. 이번 실습 파일과 가상환경은 각각 다음과 같이 연다.
 
 ```bash
-python3 yolo_dataset_tool.py
-python3 yolo_finetune.py --epochs 1 --name environment_check   # 환경 확인
-python3 yolo_finetune.py --name week7_pose                      # 본 학습
+cd ~/robotlab-field/vision
+IFS= read -r -p '수업용 YOLO 가상환경의 절대 경로: ' vision_env
+source "$vision_env/bin/activate"
+ls -lh week07_vision_control/models/vision_pose_best.{pt,vision.json}
 ```
 
-결과는 `week07_vision_control/models/vision_pose_best.pt` + `.vision.json` (한 쌍). 자세한 조작은
-`docs/week7_practice.md`. 클래스를 바꾸면 `cube_vision/config/cube_pose.yaml`의 `target_class`도 맞춘다.
+### 1~2. 현장 사진으로 새 모델을 학습할 때
+
+기본 모델을 시험하려면 3단계 보정으로 이동한다. 새 모델을 만들 때는 기존 두 파일을 보관한다. 1에포크 점검과 본 학습 모두 완료 시 배포 위치에 새 결과를 설치한다.
+
+```bash
+backup=$(mktemp -d "$HOME/vision-model-XXXXXXXX")
+cp week07_vision_control/models/vision_pose_best.{pt,vision.json} "$backup/"
+python3 yolo_dataset_tool.py                 # 촬영하고 클래스별 상자와 점 라벨 저장
+python3 yolo_dataset_tool.py --prepare-only  # 현재 장치에서 읽을 train/val 경로 구성
+python3 yolo_finetune.py --name week7_pose   # 학습 종료 시 best.pt와 클래스 정보를 배포 위치에 설치
+```
+
+마지막 출력의 `Best checkpoint`는 학습 실행 폴더의 파일이고 `Installed model`은 카메라가 읽을 파일이다. 클래스 이름·순서와 점 기준을 바꾸면 데이터 라벨과 모델을 함께 갱신한다. 사용하려는 클래스가 `cube_vision/config/cube_pose.yaml`의 `target_class`와 일치하는지도 확인한다. [7주차 라벨링 키와 학습 옵션](docs/week7_practice.md)
 
 찍을 장면: 시작 범위 전체(x 270~330 mm, y ±60 mm)와 목표 주변, 여러 yaw, 그리퍼가 내려와 가리는 장면,
 잡은 장면, 빈 작업판. 날짜·조명을 바꿔 여러 번 찍는다.
@@ -88,7 +102,7 @@ python3 cube_calibrate.py
 점마다 `cube1` 중심을 표시 위에 놓고 **변을 base_link x축에 나란히(yaw 0)** 둔 뒤 Space를 누르면 YOLO Box 중심을
 `calibration.frames`(15) 프레임 모아 중앙값을 대응점으로 쓴다. 끝나면 점별 오차, 분할한 윤곽 크기(약 25 mm),
 yaw(약 0°), RMS가 출력되고 `cube_vision/config/top_camera_calibration.yaml`에 저장된다.
-RMS가 3 mm를 넘으면 큐브를 표시 중심에 정확히 놓았는지, 카메라가 흔들리지 않았는지 확인한다.
+RMS는 보정에 쓴 표시점의 위치 잔차다. 코드가 3 mm 초과 경고를 출력해도 파일은 저장된다. RMS가 3 mm를 넘으면 큐브를 표시 중심에 정확히 놓았는지, 카메라가 흔들리지 않았는지 확인한다.
 
 ### 4. 확인
 
@@ -124,7 +138,7 @@ launch는 week7의 `top_camera_publisher`와 `cube_pose_detector`를 띄운다. 
 | `/vision/debug_image` | Image | week7 표시 + 분할 윤곽, pose 또는 pose를 못 낸 이유 |
 
 launch 인자: `config_path`, `model_path` (기본 week07 share), `cube_config_path`, `calibration_path` (기본 cube_vision share).
-모델, `cube_pose.yaml`, 보정 파일을 바꾸면 다시 빌드한다 (노드는 설치된 share 폴더의 파일을 읽는다).
+위 기본 launch는 설치된 share 경로의 파일을 읽으므로 파일을 바꾸면 다시 빌드하고 노드를 재시작한다. ONESHOT 4절처럼 네 경로를 직접 지정했다면 수정된 파일 경로를 확인하고 카메라 노드를 재시작한다.
 제어 쪽은 시뮬레이션의 CubeTracker처럼 pose가 안 오는 동안 마지막 값을 쓰되 경과 시간(age)을 함께 본다.
 
 ## 테스트

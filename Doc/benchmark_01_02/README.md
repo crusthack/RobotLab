@@ -1,4 +1,6 @@
-# Main·Sub 배포 정책 벤치마크
+# 01 학생과 초기 02 정책의 작업판 비교
+
+아래 Sub는 0 mm 정책이다. 현재 배포하는 02의 12 mm 정책과 독립 평가 결과는 [12 mm 시험 기록](../02_RobotLab_SAC_Release/z12_router90/README.md)에 있다.
 
 WSL CPU에서 MuJoCo 3.11.0, PyTorch 2.9.1+cu128, Stable-Baselines3 2.9.2로 시뮬레이션했다. 기본 회차는 시드 0~9, 복합 회차는 1700000~1700319다. 기본 센서 모델 위에 복합 시험은 XY 고정 편향 축별 ±3 mm, 위치 잡음 표준편차 1 mm, yaw 잡음 표준편차 3°, 큐브 질량·관성 70~130%, 미끄럼 마찰 65~90%를 적용한다. YOLO 영상 추론 또는 실물 동작을 측정한 결과는 없다.
 
@@ -23,6 +25,7 @@ SubCommon은 Sub의 가중치·관측·제어기를 유지한 채, 평가용 임
 동일 패키지가 설치된 WSL 가상환경에서 저장소 루트로 이동한다. 결과 폴더는 새 이름을 사용한다.
 
 ```bash
+cd "$HOME/src/RobotLab"
 output=$(mktemp -d Doc/bench_XXXXXXXX)
 for role in Main Sub SubCommon; do
   OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python Doc/benchmark_01_02/run.py "$role" "$(basename "$output")"

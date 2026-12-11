@@ -1,5 +1,9 @@
 # 01 · RobotLab SAC Curriculum · 커리큘럼과 특권정보 전문가 증류
 
+[수업 제공 코드와 달라진 점 · 직접 구현 순서](수업코드_비교와_구현.md)
+
+**학습 소요 시간** · 기존 실행에서 교사 200만 스텝은 7시간 54분, 학생 비대칭 SAC 100만 스텝은 4시간 2분이었다. 증류와 별도 평가 시간은 추가된다. [실험 기록](../../Doc/01_RobotLab_SAC_Curriculum/experiment_notes.md)
+
 실물에서 배포 정책부터 실행할 때는 [실습용 모델](../../Model/01_RobotLab_SAC_Curriculum/README.md)을 사용한다. 아래 절차는 학습과 평가를 다시 수행할 때 사용한다.
 
 01 SAC Original의 환경을 바탕으로, 교과목 기준인 **"RL 에이전트가 로봇의 행동을 직접 출력하는 정책"**에 맞게 다시 설계한 모델이다.
@@ -13,9 +17,9 @@
 
 학습된 정책, 평가 기록, 영상은 [Doc/01_RobotLab_SAC_Curriculum](../../Doc/01_RobotLab_SAC_Curriculum/README.md)에 있다. 실물 시연용 학생은 `asym_s13_v1` policy_best다 (시드 0~99 74/100). 이 폴더를 만들 때 확인한 범위는 이 문서 끝의 [구현 확인 기록](#구현-확인-기록)에 적었다.
 
-## 01과 무엇이 다른가
+## 초기 SAC 구현에서 바뀐 점
 
-| 항목 | 01 SAC Original | 05 SAC Curriculum | 바꾼 이유 |
+| 항목 | 01 SAC Original | 현재 SAC Curriculum | 바꾼 이유 |
 |---|---|---|---|
 | 행동 | 4차원 (xyz, 그리퍼) | **5차원 (xyz, 손목 yaw, 그리퍼)** | 01은 제어기가 손목을 큐브 yaw에 자동 정렬했다. 이제 정책이 결정한다. |
 | 작업 공간 z 하한 | 0.000 m | **0.012 m** | 01은 작업판을 최대 550/600 스텝 누르는 동작을 학습했다. 35° 접근 자세에서 fixed jaw 끝이 grasp point보다 최대 15.5 mm 아래에 있어, 놓인 큐브 중심(약 0.0077)보다 4.3 mm 위로 잡았다. |
@@ -92,45 +96,33 @@ critic은 학습할 때만 쓰므로 특권 관측을 줘도 실물 실행에 �
 
 ## WSL에서 학습하기
 
-Windows PowerShell에서 설치된 배포판 이름을 확인한다. 두 번째 줄의 `<Ubuntu 배포판 이름>`을 목록에 나온 이름으로 바꿔 실행한다. 이미 Ubuntu 터미널이면 1단계부터 시작한다.
+한 번의 학습은 세 프로그램으로 이어진다. 아래 실행 이름을 그대로 사용할 때 파일의 흐름은 다음과 같다.
 
-```powershell
-wsl --list --verbose
-wsl -d "<Ubuntu 배포판 이름>"
-```
+| 순서 | 다음 단계에 넘길 파일 | 용도 |
+|---|---|---|
+| 2절 교사 학습 | `outputs/teacher_s13/policy_best.zip`, `policy_final.zip` | best는 증류에서 행동 정답을 만들고 final은 4절의 교사 초기화에 사용한다. |
+| 3절 증류 | `outputs/distill_s13/policy_best.zip` | 학생이 교사의 동작을 모방한 상태에서 4절을 시작한다. |
+| 4절 학생 개선 | `outputs/asym_s13/policy_best.zip` | 5절의 평가·녹화와 실물 배포에 사용할 학생이다. |
 
-이후 명령은 같은 **Ubuntu Bash** 창에서 순서대로 실행한다.
+아래 설치와 학습 명령은 CPU 기준이다. Ubuntu에서 venv 모듈 설치를 요구하면 `sudo apt install python3-venv` 후 다시 진행한다.
 
-### 1. 소스를 WSL 홈에 복사하고 Python 환경 준비
+### 1. WSL 저장소에서 학습 환경 준비
 
-Windows 탐색기에서 `RobotLab\Simulation`을 열고 **`01_RobotLab_SAC_Curriculum` 폴더를 선택한 상태에서 Ctrl+Shift+C**를 누른다. Ubuntu 터미널에서 아래 한 줄을 실행하고, 입력 안내가 뜨면 복사한 경로를 **Ctrl+Shift+V**로 붙여넣는다.
-
-```bash
-IFS= read -r -p '모델 폴더의 Windows 경로: ' model_win
-cd -- "$(wslpath -u "${model_win//\"/}")"
-pwd
-```
-
-출력 경로의 끝이 `/Simulation/01_RobotLab_SAC_Curriculum`인지 확인한 뒤, WSL 홈에 학습용 사본을 만든다.
+처음이면 [WSL에서 저장소 받기](../../README.md#wsl에서-저장소-받기)를 먼저 실행한다. 이후에는 WSL에서 아래 디렉터리를 열어 같은 Bash 창에서 진행한다. 체크포인트와 로그는 이 폴더 아래 `outputs/`에 쌓인다. 같은 실행 이름이 이미 있으면 새 이름으로 학습하고 이후 명령의 체크포인트 경로에도 그 이름을 사용한다.
 
 ```bash
-work=$(mktemp -d "$HOME/robotlab-05-XXXXXXXX")
-cp -r config.yaml requirements.txt pytest.ini models pick_place tests "$work/"
-cd "$work"
-```
-
-```bash
-curl -LsSf https://astral.sh/uv/install.sh | sh
-export PATH="$HOME/.local/bin:$PATH"
-uv python install 3.11
-uv venv --python 3.11 --seed .venv
+cd "$HOME/src/RobotLab/Simulation/01_RobotLab_SAC_Curriculum"
+python3 -m venv .bootstrap
+.bootstrap/bin/python -m pip install uv
+.bootstrap/bin/uv python install 3.11
+.bootstrap/bin/uv venv --python 3.11 --seed .venv
 source .venv/bin/activate
 python -m pip install torch==2.9.1 --index-url https://download.pytorch.org/whl/cpu  # CPU용 PyTorch 설치
 python -m pip install -r requirements.txt  # 학습과 시뮬레이션에 필요한 패키지 설치
 python -m pytest -q  # 환경·보상·커리큘럼 계약 테스트 (약 20초)
 ```
 
-### 2. 1단계: 선생 학습 (특권 관측 + 커리큘럼)
+### 2. 교사 정책 학습
 
 ```bash
 time python -m pick_place.train --role teacher --run-name teacher_s13  # 기본 200만 스텝, 환경 8개
@@ -140,18 +132,18 @@ tail outputs/teacher_s13/evaluations/history.csv # 5만 스텝마다 full 조건
 
 선생 성공률이 충분히 오르지 않으면 증류해도 학생이 좋아지지 않는다. full 검증 성공률이 목표(예: 80%)에 못 미치면 `--steps`를 늘리거나 `reward.py`의 계수를 조정한다.
 
-### 3. 2단계: DAgger 증류
+### 3. 교사 행동을 학생에게 증류
 
 ```bash
 time python -m pick_place.distill --teacher outputs/teacher_s13/policy_best.zip --run-name distill_s13
 cat outputs/distill_s13/history.csv   # 회차별 선생 비율, 표본 수, 학생 검증 성공률
 ```
 
-### 4. 3단계: 비대칭 SAC (actor는 실물 관측만)
+### 4. 비대칭 SAC로 학생 개선
 
 ```bash
 time python -m pick_place.train --role asymmetric --init-policy outputs/distill_s13/policy_best.zip \
-    --teacher outputs/teacher_s13/policy_final.zip --run-name asym_s13 --device cuda   # 기본 100만 스텝
+    --teacher outputs/teacher_s13/policy_final.zip --run-name asym_s13 --device cpu   # 기본 100만 스텝
 ```
 
 대칭 SAC 미세조정(`--role student`, critic도 학생 관측)도 남아 있지만 비교용이다.
@@ -166,75 +158,21 @@ python -m pick_place.benchmark --policy outputs/asym_s13/policy_best.zip --start
 MUJOCO_GL=egl python -m pick_place.record_video --policy outputs/asym_s13/policy_best.zip --seeds 0-9 --no-preview --output outputs/asym_s13/video/simulation.mp4
 ```
 
-### 6. 실물 실행 (ROS 2 노드, 20 Hz)
+### 6. Jetson 실물 실행
 
-**Jetson(Ubuntu 22.04)에서 설치부터 관절 매핑, 실제 구동까지의 순서는 [실물 실습 안내](실물_실습안내.md)를 따른다.** 로봇 PC에서는 1절의 Python 3.11 venv 대신 시스템 Python 3.10에 `--system-site-packages`로 venv를 만들고 `requirements-robot.txt`(CPU torch 2.9.1) 또는 `requirements-robot-torch24.txt`(Jetson의 NVIDIA torch 2.4 재사용)를 설치한다(ROS `rclpy`가 Python 3.10용이다). `Doc/01_RobotLab_SAC_Curriculum/policies/`의 학생 가중치를 변환 없이 그대로 쓴다. 관절 이름·부호·영점과 그리퍼 부하 배율은 구독만 하는 점검 노드 `python -m pick_place.joint_check`로 맞춘다.
+배포 학생을 사용할 때는 [ONESHOT](../../ONESHOT.md)에서 01을 선택한다. 새로 학습한 학생을 시험할 때는 해당 ZIP을 Jetson 01 폴더의 `policies/`에 새 이름으로 복사하고, 미리보기와 실물 실행에서 같은 정책 경로를 사용한다. 실측 관절과 카메라 입력 점검은 [실물 안내](../../Model/01_RobotLab_SAC_Curriculum/실물_실습안내.md)에 있다.
 
-학생 정책을 실물 팔과 탑캠으로 돌리는 노드다. 핵심 로직(`pick_place/runtime.py`)은 시뮬레이션과 같은 컨트롤러(IK), 큐브 트래커, 관측 생성 코드를 쓴다. `tests/test_runtime.py`가 시뮬레이션 환경과 매 스텝 관측(1e-5)과 관절 목표(1e-9)가 같은지 확인한다. ROS 연결은 `pick_place/ros_node.py`가 맡는다.
+#### ROS와 YOLO를 포함한 시뮬레이션
 
-| 방향 | 토픽 | 형식 |
-|---|---|---|
-| 입력 | `/joint_states` | `sensor_msgs/JointState`: 관절각(rad), `effort` = 서보 부하 (그리퍼 파지 추정에 사용) |
-| 입력 | `/vision/cube/pose` | `geometry_msgs/PoseStamped` (`yolo/cube_vision` 출력, week7 YOLO + 보정): base_link xy, z축 yaw, `header.stamp` = 촬영 시각 |
-| 입력 | `/policy_runner/enable` | `std_msgs/Bool`: true = 회차 시작, false = 정지 |
-| 출력 | `/joint_targets` | `sensor_msgs/JointState`(name + position). `-p target_message:=float64_array`이면 `Float64MultiArray` |
-| 출력 | `/policy_runner/status`, `/policy_runner/action` | 상태 문자열, 정책 행동 5개 |
+이 선택 시험은 ROS와 비전 패키지가 설치된 Jetson의 01 배포 폴더에서 실행한다. 실물 드라이버와 격리된 ROS 도메인을 사용한다. ONESHOT에서 만든 정책 가상환경을 활성화하고 실제 설치 경로를 입력한다.
 
 ```bash
-source /opt/ros/humble/setup.bash
-# 1) 무구동 확인 (기본 dry_run:=true): 목표를 /policy_runner/joint_targets_preview로만 보낸다
-.venv/bin/python -m pick_place.ros_node --ros-args -p policy:=outputs/<student_run>/policy_best.zip
-ros2 topic pub --once /policy_runner/enable std_msgs/msg/Bool "{data: true}"
-ros2 topic echo /policy_runner/joint_targets_preview
-# 2) 실제 구동
-.venv/bin/python -m pick_place.ros_node --ros-args -p policy:=outputs/<student_run>/policy_best.zip -p dry_run:=false
+cd ~/robotlab-field/01
+source ../policy-env/bin/activate
+IFS= read -r -p 'ROS 기본 setup.bash 절대 경로: ' ros_setup
+IFS= read -r -p 'YOLO 가상환경 폴더 절대 경로: ' vision_env
+python -m pick_place.yolo_integration --policy policies/asym_s13_v1_policy_best.zip --ros-setup "$ros_setup" --yolo-dir "$HOME/robotlab-field/vision" --vision-python "$vision_env/bin/python3" --seeds 0-9  # 렌더링 영상에서 YOLO 검출부터 학생 제어까지 평가
 ```
-
-실물에 맞춰야 하는 파라미터:
-
-| 파라미터 | 기본값 | 의미 |
-|---|---|---|
-| `joint_names` | MuJoCo 이름 6개 | 실물 `JointState`의 관절 이름을 MuJoCo 관절 순서대로 |
-| `joint_signs`, `joint_offsets` | 1, 0 | `q_sim = sign × q_real + offset`. 실물 영점·방향이 모델과 다를 때 |
-| `gripper_load_source`, `gripper_load_scale` | effort, 1.0 | 그리퍼 `effort`를 N·m로 바꾸는 배율. 시뮬레이션은 큐브를 쥐면 0.7–3.35 N·m, 판정 기준은 1.0 N·m |
-| `camera_stamp` | header | 카메라와 이 PC의 시계가 맞지 않으면 `receipt`(도착 시각 − `assumed_latency_s`) |
-| `max_joint_age_s`, `camera_timeout_s` | 0.15, 5.0 | 관절 메시지가 이보다 오래되거나, 파지하지 않은 채 검출이 이 시간 동안 없으면 정지 |
-
-안전 동작:
-- 시작 조건은 관절·카메라 메시지가 신선하고, 그리퍼가 열려 있고, 큐브 검출이 있는 것이다.
-- 센서가 끊기거나, 예외가 나거나, 운영자가 끄거나, Ctrl+C·SIGTERM이 오면 그 자리 관절값을 목표로 한 번 보내고 멈춘다.
-- 판정이 없으므로 카메라로 본 큐브 밑면이 목표 안에 있고, 그리퍼가 완전히 열려 있고, 파지가 아닌 상태가 2 s 이어지면 성공으로 보고 마지막 목표를 유지한다. 30 s가 지나면 시간 초과다.
-- 수업 `/joint_targets`는 발행이 끊겨도 마지막 목표를 유지한다. **이 노드의 정지는 물리 비상정지가 아니다.**
-
-**하드웨어 없이 시험하기**: `pick_place/ros_sim_bridge.py`가 MuJoCo로 실물 팔과 탑캠 역할을 하며 같은 토픽을 쓴다. 두 루프는 실물처럼 동기화하지 않는다.
-
-```bash
-export ROS_DOMAIN_ID=77   # 실물 장비와 섞이지 않게
-.venv/bin/python -m pick_place.ros_sim_bridge --ros-args -p seed:=0 &
-.venv/bin/python -m pick_place.ros_node --ros-args -p policy:=<student>.zip -p dry_run:=false &
-ros2 topic pub --once /policy_runner/enable std_msgs/msg/Bool "{data: true}"
-ros2 topic echo --once /sim/result
-```
-
-**YOLO까지 묶은 통합 시험** (`pick_place/yolo_integration.py`): 위 브리지가 `/vision/cube/pose` 대신 탑 카메라 영상을 그려 `/top_cam`으로 보내고(`-p cube_source:=image`), 실물과 같은 `yolo/cube_vision` 노드(week7 YOLO + homography + HSV yaw)가 그 영상에서 `/vision/cube/pose`를 만든다. 정책 노드·토픽·판정은 위와 같다.
-
-```text
-ros_sim_bridge ── /top_cam ──▶ cube_pose_detector (~/week7/.venv, GPU) ── /vision/cube/pose ──▶ ros_node (05 학생 SAC)
-      ▲   /joint_states, /sim/cube_truth, /sim/result                                              │
-      └──────────────────────────────────────── /joint_targets ◀────────────────────────────────────┘
-```
-
-```bash
-source ~/ros2_base/install/setup.bash
-# 한 번: yolo/ 에서 week07_vision_control, cube_vision 빌드 (yolo/README.md 5절, week7 venv로)
-.venv/bin/python -m pick_place.yolo_integration --seeds 0-9                      # YOLO 경로
-.venv/bin/python -m pick_place.yolo_integration --seeds 0-9 --cube-source pose   # 같은 시험, YOLO 없이 (비교 기준)
-```
-
-- 실행기는 `ROS_DOMAIN_ID=77`에서 세 프로세스를 띄운다. 검출 노드는 `--vision-python`(기본 `~/week7/.venv/bin/python3`, ultralytics + CUDA torch), 나머지는 이 venv를 쓴다. 시드마다 브리지를 새로 띄우고, 그 시드 큐브의 YOLO pose가 들어오면 `/policy_runner/enable`을 보낸다.
-- 보정은 시뮬레이션 카메라용으로 새로 만든다(`pick_place/sim_camera.py`). 실물 `cube_calibrate.py`처럼 큐브를 yaw 0으로 보정점에 놓고, 큐브 8꼭짓점을 카메라 모델로 투영한 Box 중심을 대응점으로 쓴다. 실물 보정 파일은 건드리지 않는다.
-- YOLO는 실물 사진으로만 학습했다. 노란 시뮬레이션 그리퍼가 큐브 옆에 오면 큐브를 놓치므로, 영상은 기본으로 로봇을 흰색, 큐브를 실물 초록으로 그린다(`--appearance lab`, 색만 바꾸고 물리는 같다). `--confidence`로 이 시험에서만 YOLO 임계값을 바꿀 수 있다.
-- 결과(`outputs/yolo_integration/<시각>_<cube_source>/`): `results.json`·`results.csv`(시드별 판정, YOLO 검출률, 놓인 큐브의 xy·yaw 오차(`/sim/cube_truth`와 촬영 시각으로 맞춤), 촬영→pose 도착 지연), `debug/`(시작·종료 시점 YOLO 표시 영상), `logs/`(노드별 로그).
 
 Jetson에서 `asym_s13_v1` policy_best로 시드 0–9를 돌린 결과(2026-12-09, 회차당 1회라 표본이 작다):
 
@@ -260,7 +198,7 @@ Jetson에서 `asym_s13_v1` policy_best로 시드 0–9를 돌린 결과(2026-12-
 | `--role student` | 대칭 SAC 미세조정 (critic도 학생 관측) |
 | `training.asymmetric.bc_target: distilled` | 비대칭 SAC의 BC 정답을 선생 대신 증류 정책 사본으로 |
 
-## 구현 확인 기록
+## 초기 개발 당시 확인 기록
 
 이 폴더를 만들 때 확인한 범위다.
 
