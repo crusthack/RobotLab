@@ -46,7 +46,9 @@ if [[ -z "${YOLO_VENV}" ]]; then
     done
 fi
 if [[ -z "${POLICY}" ]]; then
-    for p in "$R05_DIR/policies/asym_s13_v2_speed_policy_final.zip" \
+    for p in "$R05_DIR/policies/asym_s13_v4l_policy_best.zip" \
+             "$R05_DIR/../../Doc/01_RobotLab_SAC_Curriculum/policies/asym_s13_v4l_policy_best.zip" \
+             "$R05_DIR/policies/asym_s13_v2_speed_policy_final.zip" \
              "$R05_DIR/../../Doc/01_RobotLab_SAC_Curriculum/policies/asym_s13_v2_speed_policy_final.zip" \
              "$R05_DIR/policies/asym_s13_v1_policy_best.zip" \
              "$R05_DIR/../../Doc/01_RobotLab_SAC_Curriculum/policies/asym_s13_v1_policy_best.zip"; do

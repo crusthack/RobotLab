@@ -33,7 +33,8 @@ from .scene import GRIPPER, ROBOT_JOINT_NAMES
 
 # 실물에 올릴 수 있는 학생 정책 (Doc/01_RobotLab_SAC_Curriculum/README.md)
 KNOWN_POLICIES = {
-    "1f8a7cd4d5cd10d5a08b3faa67dc8709580d6bdeb7051742625c2ac8112a01bd": "asym_s13_v2_speed_policy_final (실물 기본, 드라이버 속도 제한으로 학습)",
+    "2214c11a631301f0c0a2078a9c7eefa072db71f42cb6f7478a7695d877faaf66": "asym_s13_v4l_policy_best (실물 기본, 끌기 판정·선생 teacher_s13_v4_long으로 학습)",
+    "1f8a7cd4d5cd10d5a08b3faa67dc8709580d6bdeb7051742625c2ac8112a01bd": "asym_s13_v2_speed_policy_final (이전 기본, 큐브를 끄는 경향, 비교용)",
     "f997b4f737f7a9fbf739335277d0fb675c140d60940c60db1756d84085084111": "asym_s13_v1_policy_best (속도 제한 전 학습, 비교용)",
     "758d7652789c7c7398c207b2b5c08b28c00530b30dbb471bc38b13c85ee37fed": "distill_s13_h4_long_policy_best (비교용)",
 }

@@ -180,7 +180,7 @@ cd ~/robotlab-field/01
 source ../policy-env/bin/activate
 IFS= read -r -p 'ROS 기본 setup.bash 절대 경로: ' ros_setup
 IFS= read -r -p 'YOLO 가상환경 폴더 절대 경로: ' vision_env
-python -m pick_place.yolo_integration --policy policies/asym_s13_v1_policy_best.zip --ros-setup "$ros_setup" --yolo-dir "$HOME/robotlab-field/vision" --vision-python "$vision_env/bin/python3" --seeds 0-9  # 렌더링 영상에서 YOLO 검출부터 학생 제어까지 평가
+python -m pick_place.yolo_integration --policy policies/asym_s13_v4l_policy_best.zip --ros-setup "$ros_setup" --yolo-dir "$HOME/robotlab-field/vision" --vision-python "$vision_env/bin/python3" --seeds 0-9  # 렌더링 영상에서 YOLO 검출부터 학생 제어까지 평가
 ```
 
 Jetson에서 `asym_s13_v1` policy_best로 시드 0–9를 돌린 결과(2026-12-09, 회차당 1회라 표본이 작다):

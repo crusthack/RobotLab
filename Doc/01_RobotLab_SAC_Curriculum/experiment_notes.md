@@ -26,6 +26,14 @@
 | `student_s13_v4` | 대칭 SAC 미세조정 (BC anchor, critic 예열 10만) | critic 발산, final 19/100 | [results/student_s13_v4](results/student_s13_v4/) |
 | `asym_s13_v1` | **비대칭 SAC** (critic만 특권 관측, 선생 critic 이식) | 시드 0~99 **74/100**, 시드 100~299 150/200 | [results/asym_s13_v1](results/asym_s13_v1/) |
 
+**끌기 판정·드라이버 속도 제한 이후 (12~13절)**
+
+| 실행 | 단계 | 결과 | 기록 |
+|---|---|---|---|
+| `teacher_s13_v4_long` | 선생, 끌기 판정, 350만 스텝 | 시드 0~99 **97/100** | [results/teacher_s13_v4_long](results/teacher_s13_v4_long/) |
+| `distill_s13_v4l` | DAgger 16라운드 × 96회, 관측 4프레임 | 시드 0~299 230/300 | [results/distill_s13_v4l](results/distill_s13_v4l/) |
+| `asym_s13_v4l` | 비대칭 SAC 100만 스텝 (best 30만) | 시드 0~99 **81/100**, 시드 0~299 236/300 | [results/asym_s13_v4l](results/asym_s13_v4l/) |
+
 ## 1. 첫 선생 학습 `teacher_s13`: grasp 단계 정체
 
 커리큘럼은 release → place → carry → grasp → full 순서였다. 앞 세 단계는 큐브를 이미 쥔 상태에서 시작한다. carry 단계까지는 15.5만 스텝 안에 열렸지만 grasp 단계에서 끝까지 멈췄다.
@@ -263,13 +271,41 @@ final을 실물 기본 정책으로 정했다(`policies/asym_s13_v2_speed_policy
 
 v3 열은 속도 제한을 건 같은 측정이다. v4_long의 남은 '끈 거리' 3 mm는 jaw를 닫는 동안 큐브가 밀린 거리다. 기록: [`results/teacher_s13_v4_long`](results/teacher_s13_v4_long/) (`drag_metrics/`에 회차별 값), 측정 스크립트 `Simulation/01_RobotLab_SAC_Curriculum/tools/drag_check.py`.
 
-## 13. 남은 과제
+## 13. 새 학생 `asym_s13_v4l` (2026-12-11)
 
-1. **학생 다시 만들기.** 지금 학생(`asym_s13_v2_speed`)은 끌기 판정을 모른다. `teacher_s13_v4_long` final로 증류(DAgger, 관측 4프레임)와 비대칭 SAC를 다시 해야 실물에서도 들어서 옮긴다.
+`teacher_s13_v4_long` final로 학생을 다시 만들었다. 설정은 이전 학생과 같다.
+- **증류 `distill_s13_v4l`:** DAgger 16라운드 × 96회, 관측 4프레임, 11분. 라운드 16이 검증 85%로 best였다(이전 선생으로 한 `distill_s13_h4_long`은 best 70%).
+- **비대칭 SAC `asym_s13_v4l`:** 증류 best에서 시작, critic은 선생 v4_long에서 이식, 선생 actor로 BC(가중치 0.4), 100만 스텝, 3h48m.
+
+| 정책 (새 판정, 속도 제한) | 시드 0~99 | 시드 100~299 | 합계 | `cube_dragged` | 시간 초과 | 기타 |
+|---|---:|---:|---:|---:|---:|---:|
+| 증류 best | 75 | 155 | 230/300 | 48 | 21 | 작업영역 이탈 1 |
+| **비대칭 SAC best (30만 스텝)** | **81** | **155** | **236/300** | 42 | 22 | |
+| 비대칭 SAC final (100만 스텝) | 71 | 147 | 218/300 | 74 | 8 | |
+
+검증(5만 스텝마다 20회): 5만 75%, 30만 90%(best), 이후 55–85%를 오가다 100만 55%로 끝났다. critic 손실은 5만 스텝 평균으로 10만 4.8 → 30만 14 → 50만 20 → 65만 33 → 85만 37로 계속 커졌고, actor 손실도 3.8 → 26으로 올랐다. 같은 설정의 `asym_s13_v2_speed`는 critic 4–9, actor −8.7 → 12.8이었다. BC 손실은 0.07로 그대로였다. 발산까지는 아니지만 후반 학습은 정책을 낫게 하지 못했고, 비대칭 SAC의 이득은 증류 대비 +6회(오차 범위)다.
+
+끌기 지표(시드 0~99, `tools/drag_check.py`):
+
+| 지표 | `asym_s13_v4l` best | final | `teacher_s13_v4_long` | 이전 학생 v2_speed |
+|---|---:|---:|---:|---:|
+| 쥔 뒤 작업면에서 미끄러진 거리 중앙값 | 3 mm | 4 mm | 3 mm | 53 mm |
+| 이동의 절반 넘게 끈 회차 | 5/100 | 2/99 | 1/100 | 35/48 |
+| 쥔 동안 최고 높이 중앙값 | 36.2 mm | 36.9 mm | 35.9 mm | 7.3 mm |
+| 운반 인정 순간 높이 중앙값 | 24.5 mm | 21.5 mm | 25.5 mm | |
+| 작업면 접촉력 중앙값 / 상위 10% | 56 / 125 N | 52 / 107 N | 56 / 126 N | 55 / 151 N |
+
+`cube_dragged` 실패는 거의 다 쥔 직후 1.5–2.5 s에 LIFTED 단계에서 난다. best의 실패 19회 중 작업면에 붙인 채(<2 mm) 끈 회차는 3–4회(시드 32, 49, 65, 86)다. 나머지는 최고 25–48 mm까지 들었다. 수직으로 먼저 들지 않고 목표 쪽으로 움직이며 대각선으로 들어, 15 mm 아래에서 수평 30 mm를 넘긴 것이다. 선생은 먼저 높이 든 뒤 옮겨서 이 판정에 1/100만 걸린다. 학생이 선생의 '먼저 수직으로 들기'를 덜 정확하게 따라 한다.
+
+실물 기본 정책은 v2_speed에서 이 학생(best)으로 바꿨다. v2_speed는 큐브를 끌어서 옮기기 때문이다.
+
+## 14. 남은 과제
+
+1. **증류 개선.** 남은 실패는 대부분 쥔 직후의 대각선 들기다(13절). 비대칭 SAC로는 나아지지 않았으므로 DAgger 쪽(라운드·회차 수, 데이터 누적, 쥔 직후 상태의 비중)을 늘려 선생 동작을 더 정확히 따라 하게 한다.
 
 2. **실물 인식 오차 실측.** 탑캠 YOLO와 카메라 보정으로 잡음·편향·지연·누락을 재서 `config.yaml`의 `perception`에 반영한다. 지금 수치(잡음 2 mm, 편향 1.5 mm, yaw 3°, 누락 5%, 지연 0.1 s)는 여전히 실측값이 아니다. 차이가 크면 증류와 비대칭 SAC를 다시 한다.
 3. **실물 장비 확인.** `/joint_states`의 그리퍼 `effort`(파지 추정용 부하), 관절 이름·방향·영점을 확인한다(`field/session.sh check`, `zero_calibrate`). shoulder_pan의 드라이버 속도 제한값도 확인한다.
-4. **ROS 2 경로 재시험.** `asym_s13_v2_speed` 정책으로 `ros_sim_bridge.py` 경로를 다시 돌려 타이밍 흔들림에 버티는지 본다. 관측 이력이 1스텝 지연에 도움이 되는지도 여기서 확인한다.
+4. **ROS 2 경로 재시험.** `asym_s13_v4l` 정책으로 `ros_sim_bridge.py` 경로를 다시 돌려 타이밍 흔들림에 버티는지 본다. 관측 이력이 1스텝 지연에 도움이 되는지도 여기서 확인한다.
 5. **jaw 충격.** 회차 최대 작업면 접촉력 상위 10%가 v4_long 선생에서도 126 N이다. 실물 서보에 무리가 가는지 보고, 필요하면 순간 충격에 대한 벌점이나 하강 속도 제한을 넣는다.
-6. **들기·운반 실패.** 비대칭 SAC 실패의 대부분이 LIFTED·CARRIED 단계다(이전 판정 기준). BC 대상을 증류 정책으로 바꾼 비교 실험(`training.asymmetric.bc_target: distilled`)은 아직 하지 않았다.
+6. **비대칭 SAC의 critic 손실 증가.** `asym_s13_v4l`에서 critic 손실이 계속 커졌다(13절). 학습률·BC 가중치·critic 예열을 비교해 본다. BC 대상을 증류 정책으로 바꾼 비교 실험(`training.asymmetric.bc_target: distilled`)은 아직 하지 않았다.
 7. **환경 버전 표기.** 작업면 물리를 고쳤지만 정책의 `environment_version`은 아직 `pick_place_v2`로 남아 있다. 이전 물리 정책과 구분하려면 버전을 올려야 한다.

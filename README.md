@@ -61,7 +61,7 @@ IFS= read -r -p '평가할 모델 번호 (01 또는 02): ' model
 work=$(mktemp -d "$HOME/robotlab-eval-XXXXXXXX")
 unset policy
 case "$model" in
-  01) cp -a "$repo/Model/01_RobotLab_SAC_Curriculum/." "$work/" && policy=policies/asym_s13_v1_policy_best.zip ;;
+  01) cp -a "$repo/Model/01_RobotLab_SAC_Curriculum/." "$work/" && policy=policies/asym_s13_v4l_policy_best.zip ;;
   02) cp -a "$repo/Model/02_RobotLab_SAC_Release/." "$work/" && cp -a "$work/candidates/z12/"{config,models,policies} "$work/" && policy=policies/policy_z12_router90.zip ;;
   *) echo '모델 번호는 01 또는 02입니다. 이 블록을 다시 실행하세요.' ;;
 esac
@@ -107,7 +107,7 @@ realpath outputs/check/evaluation_episodes.csv outputs/video/simulation.mp4  # �
 | 02 행동 | 손끝 XYZ 이동과 그리퍼 개폐의 4개 값. 제어기가 큐브 방향에 손목을 맞춘다. 12 mm는 손끝 목표 Z의 하한이다. |
 | 목표 | 중심 (0.390, 0.000) m, 한 변 50 mm. 큐브 밑면 꼭짓점 네 개가 모두 안에 있어야 한다. |
 
-시뮬레이션 판정기는 양쪽 턱의 접촉, 밑면이 작업면에서 5 mm 이상 들린 상태, 목표까지 운반한 이력을 확인한다. 이후 그리퍼가 완전히 열려 접촉이 풀리고 큐브가 목표 안 작업면에 안정적으로 놓인 상태가 **2초 연속** 유지되어야 한다. 이 시간까지 포함한 회차 제한이 **30초(600스텝)**다. 영상에서 실패 원인을 확인할 때는 같은 시드의 CSV를 함께 본다. 목표 경계에 걸친 상태에서 기다리면 시간 초과로 끝날 수 있다.
+시뮬레이션 판정기는 양쪽 턱의 접촉, 밑면이 작업면에서 5 mm 이상 들린 상태, 목표까지 운반한 이력을 확인한다. 01은 운반 인정에 목표 위에서 밑면 15 mm 이상을 요구하고, 운반 전에 로봇이 닿은 채 15 mm 아래에서 큐브가 30 mm 넘게 움직이면 끌기(`cube_dragged`)로 실패 처리한다. 이후 그리퍼가 완전히 열려 접촉이 풀리고 큐브가 목표 안 작업면에 안정적으로 놓인 상태가 **2초 연속** 유지되어야 한다. 이 시간까지 포함한 회차 제한이 **30초(600스텝)**다. 영상에서 실패 원인을 확인할 때는 같은 시드의 CSV를 함께 본다. 목표 경계에 걸친 상태에서 기다리면 시간 초과로 끝날 수 있다.
 
 ## 실습실 연결
 
@@ -119,7 +119,7 @@ realpath outputs/check/evaluation_episodes.csv outputs/video/simulation.mp4  # �
 
 | 배포 정책 | 기본 시드 0~9 | 고정 복합 시험 320회 |
 |---|---:|---:|
-| 01 · 학생 | 6/10 (60%) | 224/320 (70.00%) |
+| 01 · 학생 `asym_s13_v4l` (끌기 판정) | 10/10 (100%) | 202/320 (63.12%) |
 | 02 · 12 mm | 10/10 (100%) | 299/320 (93.44%) |
 
-복합 시험은 카메라 좌표 오차, 큐브 질량, 접촉 마찰을 함께 바꾼다. 고정 시드는 1700000부터 1700319까지다. 02의 기본 10개 시드는 후보 선별에도 사용했다. 02는 별도 시드 320회에서 302회(94.38%) 성공했다. 표는 시뮬레이션 기록이며 실물 성능은 현장에서 별도로 측정한다. [동일 조건 비교](Doc/benchmark_01_02/README.md) · [02 독립 시험 기록](Doc/02_RobotLab_SAC_Release/z12_router90/README.md)
+복합 시험은 카메라 좌표 오차, 큐브 질량, 접촉 마찰을 함께 바꾼다. 고정 시드는 1700000부터 1700319까지다. 02의 기본 10개 시드는 후보 선별에도 사용했다. 02는 별도 시드 320회에서 302회(94.38%) 성공했다. 01은 2026-12-11에 학생을 바꾸면서 판정에 끌기 실패를 더했다(아래 판정 설명). 01 복합 시험 실패 118회 중 74회가 끌기 판정이다. 이전 01 학생 `asym_s13_v1`은 이전 판정으로 6/10, 224/320이었지만 큐브를 작업면에 끌어 옮겼다. 표는 시뮬레이션 기록이며 실물 성능은 현장에서 별도로 측정한다. [동일 조건 비교](Doc/benchmark_01_02/README.md) · [02 독립 시험 기록](Doc/02_RobotLab_SAC_Release/z12_router90/README.md)

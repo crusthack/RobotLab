@@ -14,7 +14,7 @@ out=root/'Doc'/sys.argv[2]
 if label=='Teacher':
  policy=root/'Doc'/folder.name/'policies'/'teacher_s13_v3_policy_final.zip'
 else:
- policy=next((root/'Model'/folder.name/'policies').glob('asym*best.zip' if role=='Main' else 'policy_best.zip'))
+ policy=root/'Model'/folder.name/'policies'/(os.environ.get('MAIN_POLICY','asym_s13_v4l_policy_best.zip') if role=='Main' else 'policy_best.zip')
 torch.set_num_threads(1)
 def block(arg):
  mode,start,n=arg

@@ -1,5 +1,18 @@
 # 01 학생과 초기 02 정책의 작업판 비교
 
+## 01 새 학생 `asym_s13_v4l` (2026-12-11)
+
+01의 배포 학생을 `asym_s13_v4l` policy_best로 바꾸고 같은 시드로 다시 쟀다. 01 판정기에는 끌기 실패(`cube_dragged`: 운반 전에 로봇이 닿은 채 밑면 15 mm 아래에서 큐브가 30 mm 넘게 움직임)와 '목표 위 15 mm 이상'의 운반 조건이 들어갔다. 아래 다른 표의 Main(`asym_s13_v1`)은 이전 판정이라 숫자를 바로 비교할 수 없다. 이전 학생들은 큐브를 작업면에 끌어 옮겨서, 새 판정에서는 기본 시드에서도 끌기로 실패한다.
+
+| 모델 | 시험 | 성공/시도 | 성공률 | 성공 회차 물리시간 중앙값 | 바닥 접촉 회차 | 종료 사유 |
+|---|---|---:|---:|---:|---:|---|
+| Main `asym_s13_v4l` · 새 판정 | nominal | 10/10 | 100.00% | 4.68초 | 10/10 | 모두 성공 |
+| Main `asym_s13_v4l` · 새 판정 | combined | 202/320 | 63.12% | 4.80초 | 265/320 | cube_dragged 74, timeout 43, cube_out_of_workspace 1 |
+
+복합 시험의 카메라 편향·잡음과 질량·마찰 변화 아래에서는 쥔 직후 대각선으로 들다가 끌기 판정에 걸리는 회차가 늘었다. 회차 기록은 [Main.csv](Main.csv), SHA-256은 `2214c11a631301f0c0a2078a9c7eefa072db71f42cb6f7478a7695d877faaf66`이다. 아래는 이전 학생 `asym_s13_v1`의 기록이다.
+
+## 이전 학생 `asym_s13_v1`과 초기 02
+
 아래 Sub는 0 mm 정책이다. 현재 배포하는 02의 12 mm 정책과 독립 평가 결과는 [12 mm 시험 기록](../02_RobotLab_SAC_Release/z12_router90/README.md)에 있다.
 
 WSL CPU에서 MuJoCo 3.11.0, PyTorch 2.9.1+cu128, Stable-Baselines3 2.9.2로 시뮬레이션했다. 기본 회차는 시드 0~9, 복합 회차는 1700000~1700319다. 기본 센서 모델 위에 복합 시험은 XY 고정 편향 축별 ±3 mm, 위치 잡음 표준편차 1 mm, yaw 잡음 표준편차 3°, 큐브 질량·관성 70~130%, 미끄럼 마찰 65~90%를 적용한다. YOLO 영상 추론 또는 실물 동작을 측정한 결과는 없다.
@@ -17,12 +30,12 @@ SubCommon은 Sub의 가중치·관측·제어기를 유지한 채, 평가용 임
 
 ## 원시 결과와 재현
 
-- [Main](Main.csv)
+- [Main, 새 학생 asym_s13_v4l](Main.csv) · [Main, 이전 학생 asym_s13_v1](Main_asym_s13_v1.csv)
 - [Sub](Sub.csv)
 - [Sub, Main 물리 조건](SubCommon.csv)
 - [실행 코드](run.py)
 
-동일 패키지가 설치된 WSL 가상환경에서 저장소 루트로 이동한다. 결과 폴더는 새 이름을 사용한다.
+동일 패키지가 설치된 WSL 가상환경에서 저장소 루트로 이동한다. 결과 폴더는 새 이름을 사용한다. Main은 `Model/01_RobotLab_SAC_Curriculum/policies/asym_s13_v4l_policy_best.zip`을 쓴다. 이전 학생을 재현하려면 `MAIN_POLICY=asym_s13_v1_policy_best.zip`을 붙이고, 01 판정기도 끌기 판정 이전 커밋으로 맞춘다.
 
 ```bash
 cd "$HOME/src/RobotLab"
@@ -34,7 +47,8 @@ done
 
 ## 배포 정책 SHA-256
 
-- Main · f997b4f737f7a9fbf739335277d0fb675c140d60940c60db1756d84085084111
+- Main (새 학생 asym_s13_v4l) · 2214c11a631301f0c0a2078a9c7eefa072db71f42cb6f7478a7695d877faaf66
+- Main (이전 학생 asym_s13_v1) · f997b4f737f7a9fbf739335277d0fb675c140d60940c60db1756d84085084111
 - Sub · 77bf43e47753a0383bde6666cbee2d84e776c4964fb909b3a284edc5d91088be
 
 ## Teacher와 Main Student의 동일 시드 비교
@@ -50,7 +64,7 @@ Teacher는 teacher_s13_v3_policy_final.zip을 사용했다. 기존 Student의 �
 
 복합 시드 320개 중 둘 다 성공 216회, Teacher만 성공 93회, Student만 성공 8회, 둘 다 실패 3회.
 
-[Teacher 회차 기록](Teacher.csv) · [Student 회차 기록](Main.csv)
+[Teacher 회차 기록](Teacher.csv) · [Student 회차 기록](Main_asym_s13_v1.csv)
 
 ## Sub 성능 하락 요인 분리
 

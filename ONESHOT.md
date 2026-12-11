@@ -187,7 +187,7 @@ SSH는 되는데 WSL에서 토픽이 보이지 않으면 먼저 Jetson C에서 �
 ```bash
 source ~/robotlab-field/policy-env/bin/activate
 read -r -p '정책 번호 (01 또는 02): ' model
-case "$model" in 01) policy=policies/asym_s13_v2_speed_policy_final.zip ;; 02) policy=policies/policy_z12_router90.zip ;; *) echo '01 또는 02를 입력하세요';; esac
+case "$model" in 01) policy=policies/asym_s13_v4l_policy_best.zip ;; 02) policy=policies/policy_z12_router90.zip ;; *) echo '01 또는 02를 입력하세요';; esac
 cd "$HOME/robotlab-field/$model" && test -f "$policy" && python -m pick_place.ros_node --ros-args --params-file robot_params.yaml -p policy:="$policy" -p dry_run:=true
 ```
 

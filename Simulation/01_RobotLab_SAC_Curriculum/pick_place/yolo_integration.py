@@ -43,7 +43,7 @@ import numpy as np
 from .scene import project_directory
 
 REPO = project_directory().parents[1]
-DEFAULT_POLICY = REPO / "Doc/01_RobotLab_SAC_Curriculum/policies/asym_s13_v1_policy_best.zip"
+DEFAULT_POLICY = REPO / "Doc/01_RobotLab_SAC_Curriculum/policies/asym_s13_v4l_policy_best.zip"
 DEFAULT_YOLO_DIR = REPO / "yolo"
 CUBE_HALF_M = 0.0125
 RESTING_MARGIN_M = 0.003       # 큐브 중심이 놓인 높이 + 이 값 이하면 '작업면에 놓임' (위치·yaw 오차 집계 대상)
