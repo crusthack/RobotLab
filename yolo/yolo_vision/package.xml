@@ -2,8 +2,8 @@
 <package format="3">
   <name>yolo_vision</name>
   <version>4.0.0</version>
-  <description>Week 7 configurable YOLO Pose camera and pixel topics.</description>
-  <maintainer email="ta@example.com">Embedded Design Lab TA</maintainer>
+  <description>RobotLab configurable YOLO Pose camera and pixel topics.</description>
+  <maintainer email="team13@example.com">Team 13</maintainer>
   <license>Apache-2.0</license>
 
   <buildtool_depend>ament_python</buildtool_depend>

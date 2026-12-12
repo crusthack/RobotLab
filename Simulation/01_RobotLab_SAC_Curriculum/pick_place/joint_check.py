@@ -1,8 +1,8 @@
 """ROS 2 점검 노드 (구독만 한다. 아무것도 발행하지 않으므로 로봇을 움직이지 않는다).
 
-실물 /joint_states를 05 모델의 관절 순서·규약으로 바꿔, 정책이 보게 될 grasp point·jaw 방향·그리퍼 부하와
+실물 /joint_states를 정책 모델의 관절 순서·규약으로 바꿔, 정책이 보게 될 grasp point·jaw 방향·그리퍼 부하와
 준비 자세(config.yaml robot.ready_qpos)와의 차이를 0.5초마다 출력한다. 관절 이름·부호·영점과 그리퍼 부하 배율을
-맞출 때 쓴다 (실물_실습안내.md 4절). ros_node.py와 같은 파라미터 이름과 같은 변환(joint_state_to_sim)을 쓴다.
+맞출 때 쓴다 (실물_운용_가이드.md 4절). ros_node.py와 같은 파라미터 이름과 같은 변환(joint_state_to_sim)을 쓴다.
 
     python -m pick_place.joint_check --ros-args -p joint_names:="[...]" -p joint_signs:="[...]" \
         -p joint_offsets:="[...]" -p gripper_load_scale:=1.0

@@ -1,4 +1,4 @@
-"""05 redesign contract: the policy outputs the EE motion and gripper; curriculum; potential reward."""
+"""SAC policy contract: the policy outputs the EE motion and gripper; curriculum; potential reward."""
 
 import numpy as np
 import pytest

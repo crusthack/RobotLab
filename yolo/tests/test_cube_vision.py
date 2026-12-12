@@ -23,7 +23,7 @@ from cube_vision.cube_geometry import (  # noqa: E402
 )
 from yolo_vision.vision_common import load_config  # noqa: E402
 
-WEEK7_CONFIG = ROOT / "yolo_vision/config/vision.yaml"
+VISION_CONFIG = ROOT / "yolo_vision/config/vision.yaml"
 CUBE_CONFIG = ROOT / "cube_vision/config/cube_pose.yaml"
 SIZE = 0.025
 GREEN = (40, 200, 40)          # BGR, inside the default HSV range
@@ -58,7 +58,7 @@ def render(center, yaw, size=SIZE, color=GREEN):
 
 @pytest.fixture(scope="module")
 def config():
-    return load_config(WEEK7_CONFIG, ROOT)
+    return load_config(VISION_CONFIG, ROOT)
 
 
 @pytest.fixture(scope="module")

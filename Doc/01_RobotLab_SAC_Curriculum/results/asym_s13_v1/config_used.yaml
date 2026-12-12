@@ -1,5 +1,5 @@
-# Team 13 — Advanced Task: 단일 큐브 Pick-and-place (05: 커리큘럼 + 특권정보 전문가 증류)
-# 좌표: base_link 기준, 단위 m / rad. 공통 시작·성공 조건(TERM_PROJECT.md 1.2~1.3)은 바꾸지 않는다.
+# RobotLab · 단일 큐브 Pick-and-place (커리큘럼 + 특권정보 전문가 증류)
+# 좌표: base_link 기준, 단위 m / rad. 공통 시작·성공 조건(README.md의 제어와 성공 판정)은 바꾸지 않는다.
 # 정책은 EE 위치·yaw 이동과 그리퍼 개폐를 직접 출력하고 IK가 추종한다. 규칙 기반 제어기는 학습·실행에 쓰지 않는다.
 
 task:
@@ -74,7 +74,7 @@ task:
     fall_depth_m: 0.02
 
   # 커리큘럼 시작 상태 (학습 전용). 평가·벤치마크는 항상 full(공식 시작 조건)이다.
-  # 과제 끝에 가까운 상태부터 연습한다: release -> place -> carry -> grasp -> full
+  # 목표에 가까운 상태부터 연습한다: release -> place -> carry -> grasp -> full
   curriculum:
     time_limit_s: {release: 5.0, place: 6.0, carry: 15.0, close: 16.0, descend: 18.0, grasp: 20.0, full: 30.0}
     # 성공에 필요한 유지 시간. full(검증·평가)은 항상 공식 2 s이다.
@@ -180,4 +180,4 @@ distill:                         # 2단계: DAgger (teacher 행동을 학생 관
   validation_seed: 60000
 
 evaluation:
-  seeds: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]   # 제출 영상: Seed 0~9
+  seeds: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]   # 평가 영상: Seed 0~9

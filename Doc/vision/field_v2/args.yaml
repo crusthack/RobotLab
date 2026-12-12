@@ -1,7 +1,8 @@
+# 학습 당시 yolo/ 폴더를 기준으로 파일 경로를 표기한다.
 task: pose
 mode: train
-model: /home/wen/robotlab-field/vision/yolo11n-pose.pt
-data: /home/wen/robotlab-field/vision/datasets/field_v2/dataset.yaml
+model: yolo11n-pose.pt
+data: datasets/field_v2/dataset.yaml
 epochs: 150
 time: null
 patience: 30
@@ -12,7 +13,7 @@ save_period: -1
 cache: false
 device: '0'
 workers: 2
-project: /home/wen/robotlab-field/vision/runs
+project: runs
 name: field_v2
 exist_ok: false
 pretrained: true
@@ -103,4 +104,4 @@ auto_augment: randaugment
 erasing: 0.4
 cfg: null
 tracker: botsort.yaml
-save_dir: /home/wen/robotlab-field/vision/runs/field_v2
+save_dir: runs/field_v2

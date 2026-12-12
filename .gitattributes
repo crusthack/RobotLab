@@ -1,0 +1,4 @@
+# Windows에서 복사해도 Jetson Bash가 읽을 수 있는 줄바꿈을 유지한다.
+*.bash text eol=lf
+**/field/session.sh text eol=lf
+**/field/site.env text eol=lf

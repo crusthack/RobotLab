@@ -1,4 +1,4 @@
-"""Evaluate a policy on fixed seeds (제출 기준: Seed 0~9).
+"""Evaluate a policy on fixed seeds (기본 평가: Seed 0~9).
 
     python -m pick_place.evaluate --run latest            # 최근 학습의 policy_final
     python -m pick_place.evaluate --run <name> --model best

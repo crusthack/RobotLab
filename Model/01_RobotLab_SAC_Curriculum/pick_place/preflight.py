@@ -41,8 +41,8 @@ KNOWN_POLICIES = {
 START_X = (0.270, 0.330)
 START_Y = (-0.060, 0.060)
 SQUARE_M, RED_DOT = 0.060, np.array([0.270, 0.0])
-CALIBRATION_CANDIDATES = ("~/robotlab-field/vision/cube_vision/config/top_camera_calibration.yaml",
-                          "~/yolo/cube_vision/config/top_camera_calibration.yaml")
+CALIBRATION_CANDIDATES = (str(Path(__file__).resolve().parents[3] /
+                              "yolo/cube_vision/config/top_camera_calibration.yaml"),)
 
 
 @dataclass
@@ -87,7 +87,7 @@ def check_joints(report: Report, q: np.ndarray, rate_hz: float, has_effort: bool
     if stamp_age_s is not None and stamp_age_s > 0.15:
         report.add("WARN", "/joint_states 시각", f"header.stamp가 {stamp_age_s:.2f} s 전 (드라이버 시계나 지연 확인)")
     report.add("PASS" if has_effort else "FAIL", "그리퍼 effort",
-               "있음" if has_effort else "없음: arm_driver_load로 드라이버를 띄웠는지 확인 (실습안내 4.1)")
+               "있음" if has_effort else "없음: arm_driver_load로 드라이버를 띄웠는지 확인 (운용 가이드 4.1)")
     low, high = joint_range[:, 0], joint_range[:, 1]
     outside = [ROBOT_JOINT_NAMES[i] for i in range(6) if not low[i] - 1e-3 <= q[i] <= high[i] + 1e-3]
     report.add("FAIL" if outside else "PASS", "관절 범위",
@@ -95,23 +95,23 @@ def check_joints(report: Report, q: np.ndarray, rate_hz: float, has_effort: bool
     deviation = np.degrees(q[:5] - ready[:5])
     worst = int(np.argmax(np.abs(deviation)))
     report.add("PASS" if abs(deviation[worst]) <= 3.0 else "WARN", "준비 자세",
-               f"최대 차이 {ROBOT_JOINT_NAMES[worst]} {deviation[worst]:+.1f}° (회차 시작 전 3° 안으로, 실습안내 5절)")
+               f"최대 차이 {ROBOT_JOINT_NAMES[worst]} {deviation[worst]:+.1f}° (회차 시작 전 3° 안으로, 운용 가이드 5절)")
     opened = q[GRIPPER] >= gripper_open - 0.10
     report.add("PASS" if opened else "WARN", "그리퍼 열림",
                f"q_sim {q[GRIPPER]:.2f} rad (≥ {gripper_open - 0.10:.2f}이어야 회차 시작)")
     if load is not None and opened:
         report.add("PASS" if abs(load) < 0.3 else "WARN", "빈 그리퍼 부하",
-                   f"{load:+.2f} N·m (열린 빈 그리퍼는 |부하| < 0.3이어야 파지로 오인하지 않음, 실습안내 4.6)")
+                   f"{load:+.2f} N·m (열린 빈 그리퍼는 |부하| < 0.3이어야 파지로 오인하지 않음, 운용 가이드 4.6)")
 
 
 def check_gripper_params(report: Report, gripper_offset: float, load_scale: float, source: str) -> None:
-    """측정 전 기본값이면 알린다. 그리퍼 영점 0으로 실제 구동하면 STS3215 과부하가 날 수 있다 (실습안내 4.5)."""
+    """측정 전 기본값이면 알린다. 그리퍼 영점 0으로 실제 구동하면 STS3215 과부하가 날 수 있다 (운용 가이드 4.5)."""
     if gripper_offset == 0.0:
-        report.add("FAIL", "그리퍼 영점", "기본값 0 (측정 전). 실제 구동 전에 zero_calibrate의 g로 정한다 (과부하 위험, 실습안내 4.5 끝)")
+        report.add("FAIL", "그리퍼 영점", "기본값 0 (측정 전). 실제 구동 전에 zero_calibrate의 g로 정한다 (과부하 위험, 운용 가이드 4.5 끝)")
     else:
         report.add("PASS", "그리퍼 영점", f"{gripper_offset:+.3f} rad")
     if source == "effort" and load_scale == 1.0:
-        report.add("FAIL", "그리퍼 부하 배율", "기본값 1.0 (측정 전). 실습안내 4.6으로 정한다 (틀리면 파지 판단이 틀림)")
+        report.add("FAIL", "그리퍼 부하 배율", "기본값 1.0 (측정 전). 운용 가이드 4.6으로 정한다 (틀리면 파지 판단이 틀림)")
 
 
 def check_publishers(report: Report, joint_state_publishers: int, joint_target_publishers: int) -> None:
@@ -235,7 +235,7 @@ def main(argv: Optional[list[str]] = None) -> int:
             q, load = joint_state_to_sim(msg, names, signs, offsets, source, scale, closing)
         except RuntimeError as error:
             if "missing" in str(error):
-                report.add("FAIL", "관절 이름", f"{error} (robot_params.yaml joint_names, 실습안내 4.3)")
+                report.add("FAIL", "관절 이름", f"{error} (robot_params.yaml joint_names, 운용 가이드 4.3)")
             else:                                                    # 그리퍼 effort 없음
                 has_effort = False
                 q, load = joint_state_to_sim(msg, names, signs, offsets, "none", 1.0, closing)
@@ -252,7 +252,7 @@ def main(argv: Optional[list[str]] = None) -> int:
     check_gripper_params(report, float(offsets[GRIPPER]), scale, source)
     speed = task["control"].get("max_joint_speed_rad_s")
     report.add("PASS" if speed else "WARN", "관절 속도 제한",
-               f"{speed} rad/s (드라이버와 같아야 함, 실습안내 4.7)" if speed else "config에 없음")
+               f"{speed} rad/s (드라이버와 같아야 함, 운용 가이드 4.7)" if speed else "config에 없음")
     report.add("PASS", "영점 (도)", ", ".join(f"{n} {math.degrees(v):+.1f}" for n, v in zip(ROBOT_JOINT_NAMES, offsets)))
 
     # 카메라

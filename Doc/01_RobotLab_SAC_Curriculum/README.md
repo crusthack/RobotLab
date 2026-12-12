@@ -39,7 +39,7 @@ v3 선생은 큐브를 쥔 뒤 이동 거리의 절반가량을 작업면에 붙
 
 ### 실물 드라이버 속도 제한 (2026-12-10)
 
-실물 시험에서 수업 드라이버가 관절 목표를 초당 shoulder_lift·elbow_flex 1.0, wrist_flex 1.5, wrist_roll·gripper 2.0 rad로 제한한다는 것을 확인했다(shoulder_pan은 1.0으로 둠). 시뮬레이션 컨트롤러에 같은 제한을 넣었다(`config.yaml` `control.max_joint_speed_rad_s`). 실물 실행도 같은 코드를 쓰므로, 정책 목표가 드라이버 한도를 넘지 않는다. 그 제한 아래에서 `asym_s13_v1` best를 출발점으로 비대칭 SAC를 100만 스텝 더 학습했다(`asym_s13_v2_speed`, 3h49m).
+실물 시험에서 기본 드라이버가 관절 목표를 초당 shoulder_lift·elbow_flex 1.0, wrist_flex 1.5, wrist_roll·gripper 2.0 rad로 제한한다는 것을 확인했다(shoulder_pan은 1.0으로 둠). 시뮬레이션 컨트롤러에 같은 제한을 넣었다(`config.yaml` `control.max_joint_speed_rad_s`). 실물 실행도 같은 코드를 쓰므로, 정책 목표가 드라이버 한도를 넘지 않는다. 그 제한 아래에서 `asym_s13_v1` best를 출발점으로 비대칭 SAC를 100만 스텝 더 학습했다(`asym_s13_v2_speed`, 3h49m).
 
 | 정책 (속도 제한 적용) | 시드 0~99 | 시드 100~299 | 합계 | 성공 시간 중앙값 |
 |---|---:|---:|---:|---:|
@@ -90,16 +90,19 @@ v3 선생은 큐브를 쥔 뒤 이동 거리의 절반가량을 작업면에 붙
 학생 정책 파일에는 관측 이력 길이(4)가 저장돼 있어 평가 도구와 실물 노드가 알아서 최근 4스텝을 쌓는다. 비대칭 SAC 학생 파일은 actor만 떼어 낸 일반 SAC 정책이라, 증류 학생과 같은 방식으로 읽는다. 정책의 `environment_version` 표기는 물리를 고친 뒤에도 `pick_place_v2`로 남아 있다. 재생과 평가는 학습 소스 폴더에서 한다.
 
 ~~~bash
-cd Simulation/01_RobotLab_SAC_Curriculum
+cd "$HOME/src/RobotLab/Simulation/01_RobotLab_SAC_Curriculum"
+source .venv/bin/activate
 python -m pick_place.evaluate --policy ../../Doc/01_RobotLab_SAC_Curriculum/policies/asym_s13_v4l_policy_best.zip --seeds 0-9
 python -m pick_place.view --policy ../../Doc/01_RobotLab_SAC_Curriculum/policies/teacher_s13_v4_long_policy_final.zip --seeds 0-9
 ~~~
 
-실물 팔에서는 ROS 2 노드에 같은 파일을 준다.
+Jetson에서는 [ONESHOT 1~6절](../../ONESHOT.md)을 마치고 새 터미널 D에서 배포 학생으로 미리보기를 실행한다. C에서 7절에 따라 확인하고 정지한다.
 
-~~~bash
-python -m pick_place.ros_node --ros-args -p policy:=../../Doc/01_RobotLab_SAC_Curriculum/policies/asym_s13_v4l_policy_best.zip
-~~~
+```bash
+source ~/RobotLab/field_setup.bash 01 &&
+python -m pick_place.ros_node --ros-args --params-file robot_params.yaml \
+  -p policy:="$policy" -p dry_run:=true
+```
 
 ### 시드별 범위 판정
 

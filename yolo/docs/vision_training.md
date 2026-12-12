@@ -1,51 +1,44 @@
-# [7주차] 컴퓨터 비전과 머신러닝 입문 — 실습 안내서
+# RobotLab 비전 · Jetson 설치, 촬영, 학습과 검증
 
-이 문서는 수업 7주차 실습 안내서를 이 저장소 구조에 맞춘 것이다. 수업의 `~/robotlab-field/vision`은 `~/robotlab-field/vision`, `~/robotlab-field/venv`는 카메라·정책 공용 `~/robotlab-field/venv`, 패키지 `yolo_vision`은 `yolo_vision`이다. 현재 저장소에서 사용하는 클래스·파일명·ROS 토픽은 [cube_vision 프로젝트 안내](../README.md)를 따른다.
+배포된 모델로 바로 실행할 때는 1절의 환경을 확인하고 [ONESHOT 2절](../../ONESHOT.md)로 돌아간다. 직접 학습할 때는 작업할 데이터셋을 먼저 선택한다.
 
+| 데이터셋 | 설정과 용도 |
+|---|---|
+| `datasets/baseline` | `yolo_vision/config/vision.yaml`의 기본값. 이 문서의 촬영·학습 명령에서 사용한다. |
+| `datasets/field_v2` | 현장 촬영본. [현장 재학습](../README.md)에서 `--dataset-dir`과 `--data`를 지정한다. |
+| `datasets/advanced` | `advanced.yaml`에 별도 기준점이 정의된 데이터. 수집·학습·추론에 동일한 `--config advanced.yaml`을 사용한다. |
 
-> 큐브 두 개와 tip의 정답을 직접 만들고, Jetson GPU로 지도학습한 뒤 새로운 장면에서 확인한다.
-> 모든 코드와 패키지 설정은 완성본으로 제공됨.
+각 Bash 블록은 새 Jetson 터미널에서 실행할 수 있다. 설정 경로의 기준은 `~/RobotLab/yolo`다. 세 데이터셋의 원본과 라벨은 서로 섞지 않는다.
 
 ## 1. 환경 확인
 
 ### 1.1 실행 폴더와 Python 환경
 
-배포 폴더와 실행 폴더를 구분한다. 실제 작업은 Jetson의 `~/robotlab-field/vision`에서 수행한다.
-가상환경은 각 계정의 `~/robotlab-field/venv`를 사용한다.
+Jetson의 시스템 Python이 NVIDIA torch와 OpenCV를 읽을 수 있어야 한다. [ONESHOT 2-1절](../../ONESHOT.md)에서 공용 가상환경을 이미 만들었다면 첫 블록은 생략한다.
 
 ```bash
-mkdir -p ~/robotlab-field/vision
-test -f ~/robotlab-field/venv/pyvenv.cfg || python3 -m venv --system-site-packages ~/robotlab-field/venv
+source ~/RobotLab/field_setup.bash base &&
+python3 -m venv --system-site-packages .venv
 ```
-
-매번 새 터미널을 열 때 다음과 같이 환경을 적용한다.
 
 ```bash
-cd ~/robotlab-field/vision
-export VISION_DIR="$PWD"
-source ~/ros2_base/install/setup.bash
-source ~/robotlab-field/venv/bin/activate
-export PYTHONDONTWRITEBYTECODE=1
-
-command -v python3
-command -v colcon
-python3 -m pip --version
+source ~/RobotLab/field_setup.bash yolo &&
+command -v python3 && command -v colcon && python3 -m pip --version
 ```
 
-Python과 pip 경로는 자기 계정의 `~/robotlab-field/venv/` 아래여야 한다.
+Python과 pip 경로는 자기 계정의 `~/RobotLab/.venv/` 아래여야 한다.
 
 ### Python 패키지 설치
 
-현재 실습 Jetson의 NVIDIA torch 2.4 / CUDA 12.2 기준이다.
-활성화한 학생 계정의 venv에서 아래 명령을 순서대로 실행한다. `sudo`는 사용하지 않는다.
-정답 코드의 학습·추론에 필요한 Ultralytics 8.3.253과 의존성을 설치하고,
-기존 NVIDIA torch·NumPy·시스템 OpenCV는 유지한다.
+이 안내는 Jetson의 NVIDIA torch 2.4 / CUDA 12.2 기준이다.
+공용 가상환경에서 아래 명령을 순서대로 실행한다. `sudo`는 사용하지 않는다.
+YOLO 학습·추론에 필요한 Ultralytics 8.3.253과 의존성을 설치하고,
+기존 NVIDIA torch·NumPy·시스템 OpenCV는 유지한다. [환경 예시](../jetson-constraints.example.txt)는 특정 설치의 버전 기록이다. 아래 명령은 현재 장치의 버전을 읽어 `.venv/vision-constraints.txt`에 저장한다.
 
 ```bash
-cd ~/robotlab-field/vision
-source ~/ros2_base/install/setup.bash
-source ~/robotlab-field/venv/bin/activate
-
+source ~/RobotLab/field_setup.bash yolo &&
+(
+set -e
 # 기존 GPU 패키지 버전을 고정한다.
 python3 - <<'PY'
 import sys
@@ -53,21 +46,22 @@ import torch
 from importlib.metadata import version
 from pathlib import Path
 assert sys.prefix != sys.base_prefix, 'venv 활성화 필요'
-assert torch.__version__.startswith('2.4.'), '실습 PC의 NVIDIA torch 2.4가 필요합니다'
+assert torch.__version__.startswith('2.4.'), 'Jetson용 NVIDIA torch 2.4가 필요합니다'
 assert torch.cuda.is_available(), 'NVIDIA torch의 CUDA 환경을 확인하세요'
-Path('week7-constraints.txt').write_text(
+Path('../.venv/vision-constraints.txt').write_text(
     ''.join(f'{name}==={version(name)}\n' for name in ('torch', 'numpy'))
 )
 PY
 
 # 빌드 도구와 학습·추론 의존성을 설치한다.
-python3 -m pip install -c week7-constraints.txt \
+python3 -m pip install -c ../.venv/vision-constraints.txt \
   'setuptools<81' wheel ninja \
   'matplotlib>=3.3.0' 'Pillow>=7.1.2' 'PyYAML>=5.3.1' \
   'requests>=2.23.0' 'scipy==1.11.4' 'psutil>=5.8.0' \
   'polars>=0.20.0' 'ultralytics-thop>=2.0.18'
 
-# torchvision 0.19.0을 현재 NVIDIA torch에 맞춰 CUDA 빌드한다.
+# CUDA NMS를 사용할 수 있으면 기존 torchvision을 유지한다.
+if ! python3 -c "import torch, torchvision; torchvision.ops.nms(torch.zeros((1,4),device='cuda'), torch.ones(1,device='cuda'), 0.5)"; then
 (
 set -e
 export CUDA_HOME=/usr/local/cuda
@@ -75,24 +69,26 @@ export PATH="$CUDA_HOME/bin:$PATH"
 command -v git
 command -v g++
 test -x "$CUDA_HOME/bin/nvcc"
-mkdir -p ~/robotlab-field/build
-VISION_BUILD_DIR=$(mktemp -d "$HOME/robotlab-field/build/torchvision-0.19.0.XXXXXX")
+mkdir -p ~/RobotLab/outputs/build
+VISION_BUILD_DIR=$(mktemp -d "$HOME/RobotLab/outputs/build/torchvision-0.19.0.XXXXXX")
 git clone --depth 1 --branch v0.19.0 https://github.com/pytorch/vision.git "$VISION_BUILD_DIR"
 cd "$VISION_BUILD_DIR"
 FORCE_CUDA=1 MAX_JOBS=2 BUILD_VERSION=0.19.0 \
   python3 -m pip install --no-build-isolation --no-deps .
 )
+fi
 
-# 정답 코드에서 사용하는 YOLO 패키지를 설치한다.
+# 추론과 학습에 쓰는 YOLO 패키지를 설치한다.
 python3 -m pip install --no-deps ultralytics==8.3.253
 
 # 이후 설치에서도 torchvision 버전을 유지한다.
 python3 - <<'PY'
 from importlib.metadata import version
 from pathlib import Path
-with Path('week7-constraints.txt').open('a') as f:
+with Path('../.venv/vision-constraints.txt').open('a') as f:
     f.write(f'torchvision==={version("torchvision")}\n')
 PY
+)
 ```
 
 각 명령이 오류 없이 끝난 다음 다음 명령으로 진행한다. torchvision 빌드는 시간이 걸린다.
@@ -106,6 +102,8 @@ Ultralytics의 `--no-deps`는 시스템 OpenCV와 GPU 패키지의 자동 교체
 버전의 `-` 표시는 버전 속성이 없는 모듈이며, 설치 실패를 뜻하지 않는다.
 
 ```bash
+source ~/RobotLab/field_setup.bash yolo &&
+{
 python3 - <<'PY'
 import importlib
 import sys
@@ -148,40 +146,48 @@ for line in cv2.getBuildInformation().splitlines():
     if 'GStreamer' in line or 'GUI:' in line:
         print(line)
 PY
+}
 ```
 
 모든 패키지가 OK이고, GPU 이름과 연산 검사 OK가 출력되어야 한다.
 GStreamer는 YES, GUI는 NONE이 아닌 사용 가능한 백엔드여야 한다.
-검사 성공은 실제 카메라 수신이나 학습 완료를 보장하지 않는다. 뒤의 수집 화면과 1 Epoch 시험 학습도 확인한다.
+검사 성공은 실제 카메라 수신이나 학습 완료를 보장하지 않는다. 재학습할 때만 수집 화면과 1 Epoch 시험 학습도 확인한다.
+
+ONESHOT에서 넘어온 경우 여기서 [2-1절 정책 패키지 설치](../../ONESHOT.md)로 돌아간다.
 
 ### 1.3 카메라 연결 확인
 
+촬영·라벨링·실시간 확인은 Jetson 데스크톱에서 실행한다. 카메라를 사용하는 다른 창은 먼저 종료한다.
+
 ```bash
+source ~/RobotLab/field_setup.bash yolo &&
+{
 ls -l /dev/video*
 echo "$DISPLAY"
-
+}
 ```
 
 ---
 
-## 2. 완성 제공 파일 복사
+## 2. 저장소 파일 확인
 
-### 2.1 실습 파일 복사
-
-`~/robotlab-field/vision`의 파일은 [ONESHOT](../../ONESHOT.md) 1절이 저장소의 `yolo/`를 복사해 만든다. 패키지를 별도로 생성하거나 파일을 하나씩 재배치할 필요는 없다.
+### 2.1 패키지와 도구
 
 ```bash
-cd ~/robotlab-field/vision
+source ~/RobotLab/field_setup.bash yolo &&
 ls yolo_vision cube_vision yolo_dataset_tool.py
 ```
 
 ### 2.2 실행 구조 확인
 
-복사 후 실행 폴더는 다음 구조이다. `week7-constraints.txt`는 1절에서 생성한 항목이고, 가상환경은 한 단계 위의 `~/robotlab-field/venv`에 있다.
+공용 환경과 버전 제약 파일은 `~/RobotLab/.venv`에 있다.
 
 ```text
-~/robotlab-field/vision/
-├── week7-constraints.txt
+~/RobotLab/yolo/
+├── cube_vision/
+├── datasets/
+├── cube_calibrate.py
+├── check_policy_photo.py
 ├── yolo_dataset_tool.py
 ├── yolo_finetune.py
 ├── yolo_pose_live.py
@@ -207,12 +213,15 @@ ls yolo_vision cube_vision yolo_dataset_tool.py
 ```
 
 ROS 2 등록 파일과 `__init__.py`도 포함되어 있으므로 폴더 구조 그대로 사용한다.
-학습 데이터와 팀별 학습 모델은 실습을 진행하면서 생성된다.
+기본 데이터셋과 현장 데이터셋, 배포 모델을 별도로 관리한다.
 
 ```bash
+source ~/RobotLab/field_setup.bash yolo &&
+{
 python3 yolo_dataset_tool.py --help
 python3 yolo_finetune.py --help
 python3 yolo_pose_live.py --help
+}
 ```
 
 세 도구의 옵션 목록이 출력되어야 한다. 학습이 끝나면 8절에서 패키지를 빌드한다.
@@ -221,8 +230,7 @@ python3 yolo_pose_live.py --help
 
 ## 3. 큐브 색과 tip 기준 설정
 
-`yolo_vision/config/vision.yaml`의 description을 촬영 전에 수정한다.
-이름·순서는 기본값을 유지하고 실제 팀의 색과 물리적 기준점을 기록한다.
+**기존 데이터와 가중치를 사용할 때는 `yolo_vision/config/vision.yaml`의 클래스 설정을 그대로 둔다.** 코드가 `description`까지 `vision.json`과 비교하므로 문구만 바꿔도 기존 데이터나 모델을 거부할 수 있다. 아래는 새 기준으로 처음 수집할 때의 예시다. 새 프로젝트는 11.2절처럼 별도 설정 파일과 데이터·모델 경로를 쓴다.
 
 ```yaml
 classes:
@@ -249,6 +257,7 @@ tip은 구별에 필요한 주변 도구 영역을 Box로 그리고, 같은 물�
 ### 4.1 수집 실행
 
 ```bash
+source ~/RobotLab/field_setup.bash yolo &&
 python3 yolo_dataset_tool.py
 ```
 
@@ -268,7 +277,7 @@ USB 카메라는 `--source 0`을 사용할 수 있다.
 5. 정한 tip을 클릭하고 Space를 눌러 저장한다.
 
 `Saved: frame_...jpg`가 출력되고 실시간 화면으로 돌아와야 한다.
-큐브 중심은 따로 클릭하지 않는다. 고정된 이미지에 나타난 위치를 기준으로 라벨링한다.
+사진에 없는 클래스는 N으로 건너뛴다. 큐브 중심은 따로 클릭하지 않는다. 고정된 이미지에 나타난 위치를 기준으로 라벨링한다.
 
 | 키 | 실시간 화면 | 라벨링 화면 |
 |---|---|---|
@@ -296,7 +305,7 @@ tip이 없으면 Box 단계에서 N을 눌러 점 입력도 건너뛴다.
 Q 또는 Esc로 정상 종료하면 다음 형식이 출력되어야 한다.
 
 ```text
-Dataset: .../datasets/week7/dataset.yaml | train=..., val=...
+Dataset: .../datasets/baseline/dataset.yaml | train=..., val=...
 ```
 
 ---
@@ -307,6 +316,7 @@ Dataset: .../datasets/week7/dataset.yaml | train=..., val=...
 기본 비율은 학습용 약 80%, 검증용 약 20%이며 원본 이미지와 라벨은 유지된다.
 
 ```bash
+source ~/RobotLab/field_setup.bash yolo &&
 python3 yolo_dataset_tool.py --prepare-only
 ```
 
@@ -314,7 +324,7 @@ python3 yolo_dataset_tool.py --prepare-only
 두 개수 모두 1 이상이어야 한다.
 
 ```text
-Dataset: .../datasets/week7/dataset.yaml | train=..., val=...
+Dataset: .../datasets/baseline/dataset.yaml | train=..., val=...
 ```
 
 촬영을 Q 또는 Esc로 정상 종료했을 때도 자동 분할된다.
@@ -324,11 +334,23 @@ Dataset: .../datasets/week7/dataset.yaml | train=..., val=...
 
 ## 6. Jetson GPU 파인튜닝
 
+**시험 학습도 배포 파일을 교체한다.** 기존 모델을 먼저 백업한다.
+
+```bash
+source ~/RobotLab/field_setup.bash yolo &&
+mkdir -p ../outputs &&
+backup=$(mktemp -d ../outputs/vision.XXXXXXXX) &&
+cp yolo_vision/models/vision_pose_best.{pt,vision.json} "$backup/" &&
+echo "$backup"
+```
+
+
 ### 6.1 1 Epoch 환경 확인
 
 카메라·실시간 추론을 종료한 뒤 실행한다.
 
 ```bash
+source ~/RobotLab/field_setup.bash yolo &&
 python3 yolo_finetune.py --epochs 1 --name environment_check
 ```
 
@@ -342,7 +364,8 @@ CUDA 장치, 학습 진행과 검증 결과가 출력되어야 한다.
 ### 6.2 본 학습
 
 ```bash
-python3 yolo_finetune.py --name week7_pose
+source ~/RobotLab/field_setup.bash yolo &&
+python3 yolo_finetune.py --name baseline_pose
 ```
 
 GPU 0, 최대 100 Epoch, Batch 4, Patience 20, Workers 2, imgsz 640, AMP OFF를 사용한다.
@@ -352,18 +375,22 @@ GPU 0, 최대 100 Epoch, Batch 4, Patience 20, Workers 2, imgsz 640, AMP OFF를 
 GPU 메모리가 부족하면 다른 작업을 종료하고 다음과 같이 줄여 실행한다.
 
 ```bash
-python3 yolo_finetune.py --name week7_small --batch 2 --workers 0
+source ~/RobotLab/field_setup.bash yolo &&
+python3 yolo_finetune.py --name baseline_small --batch 2 --workers 0
 ```
 
 학습 대기 중에는 raw 라벨, 클래스별 데이터와 촬영 조건을 검토한다.
 메모리를 추가로 사용하는 실시간 추론·ROS 검출은 학습 종료 후 실행한다.
-수업 시간 안에 끝나지 않더라도 터미널을 유지하고, 학습 완료 후 남은 검사를 수행한다.
+학습이 완료될 때까지 터미널을 열어 둔다.
 
 ### 6.3 결과 파일
 
 ```bash
+source ~/RobotLab/field_setup.bash yolo &&
+{
 ls -l yolo_vision/models/vision_pose_best.pt
 cat yolo_vision/models/vision_pose_best.vision.json
+}
 ```
 
 최적 모델의 사본과 클래스·점 기준·영상 크기 기록이 있어야 한다.
@@ -373,9 +400,10 @@ runs에는 로그·그래프와 weights/best.pt, last.pt 등이 남는다.
 
 ---
 
-## 7. 새로운 장면에서 결과 확인 및 조교 검사
+## 7. 새로운 장면에서 검출 결과 확인
 
 ```bash
+source ~/RobotLab/field_setup.bash yolo &&
 python3 yolo_pose_live.py
 ```
 
@@ -383,8 +411,8 @@ Box와 십자점이 화면에, 클래스별 좌표와 FPS가 터미널에 표시
 좌표는 640×480 기준이다. 큐브는 검출 Box 중심, tip은 예측 Keypoint를 표시한다.
 화면에서 크게 보인다고 출력 좌표계가 바뀌지는 않는다.
 
-조교에게 이 화면을 보여주고 cube1·cube2의 Box와 중심점, tip의 Box와 기준점이
-실제 대상에 맞게 표시되는지 검사받는다. 물체를 움직였을 때 검출 위치도 따라가는지 확인한다.
+화면에서 cube1·cube2의 Box와 중심점, tip의 Box와 기준점이
+실제 대상에 맞게 표시되는지 확인한다. 물체를 움직였을 때 검출 위치도 따라가는지 확인한다.
 
 학습에 사용하지 않은 새 장면을 만들고 다음 조건을 검사한다.
 
@@ -402,6 +430,7 @@ Box가 맞아도 tip이 다른 부위를 가리키면 성공으로 기록하지 
 선택적으로 같은 장면에서 임계값만 바꾸어 비교할 수 있다.
 
 ```bash
+source ~/RobotLab/field_setup.bash yolo &&
 python3 yolo_pose_live.py --confidence 0.45 --keypoint-confidence 0.45
 ```
 
@@ -415,20 +444,18 @@ Q 또는 Esc로 종료하고 카메라가 해제된 뒤 ROS 확인으로 넘어�
 
 ### 8.1 빌드
 
-제공한 Publisher·Subscriber·Launch와 패키지 설정을 그대로 사용한다.
-코드 빈칸이나 등록 함수를 작성하는 과제는 없다.
+픽셀 검출과 큐브 자세 계산을 담당하는 ROS 패키지를 함께 빌드한다.
 
 ```bash
-cd "$VISION_DIR"
-source ~/ros2_base/install/setup.bash
-source ~/robotlab-field/venv/bin/activate
-colcon build --base-paths yolo_vision \
-  --symlink-install --packages-select yolo_vision
-source install/setup.bash
+source ~/RobotLab/field_setup.bash base &&
+cd ~/RobotLab/yolo &&
+colcon build --base-paths yolo_vision cube_vision --symlink-install --packages-select yolo_vision cube_vision &&
+source install/local_setup.bash &&
+ros2 pkg prefix yolo_vision && ros2 pkg prefix cube_vision &&
 ros2 pkg executables yolo_vision
 ```
 
-`1 package finished`와 두 실행 파일이 출력되어야 한다.
+두 패키지의 빌드를 확인한다. 마지막 명령에서 다음 두 실행 파일이 표시된다.
 
 ```text
 yolo_vision top_camera_publisher
@@ -440,11 +467,14 @@ yolo_vision yolo_object_detector
 
 ### 8.2 Launch 실행
 
-가상환경을 활성화한 터미널에서 실행한다.
+검출 토픽만 시험할 때 사용한다. ONESHOT A와 동시에 켜지 않는다. 로봇 기준 `/vision/cube/pose`가 필요하면 [ONESHOT 4절](../../ONESHOT.md)을 실행한다.
 
 ```bash
-ros2 launch yolo_vision object_detection.launch.py \
-  python_executable:="$(command -v python3)"
+source ~/RobotLab/field_setup.bash vision &&
+env -u DISPLAY ros2 launch yolo_vision object_detection.launch.py \
+  python_executable:="$(command -v python3)" \
+  config_path:="$PWD/yolo_vision/config/vision.yaml" \
+  model_path:="$PWD/yolo_vision/models/vision_pose_best.pt"
 ```
 
 Camera에서 /top_cam과 640×480 영상 발행 로그가, Detector에서
@@ -459,18 +489,18 @@ Launch 터미널에서 약 2초마다 `Detected: cube1, cube2, tip`처럼
 다른 터미널에서 ROS 환경과 가상환경을 적용한다.
 
 ```bash
-source ~/ros2_base/install/setup.bash
-cd ~/robotlab-field/vision
-source ~/robotlab-field/venv/bin/activate
-source install/setup.bash
+source ~/RobotLab/field_setup.bash vision &&
+{
 ros2 node list
 ros2 topic info /top_cam --verbose
+}
 ```
 
 top_camera_publisher와 yolo_object_detector 두 노드가 보여야 한다.
 Image Publisher와 Subscriber가 연결되는지 확인한 뒤, 다음 명령으로 검출 여부를 계속 확인한다.
 
 ```bash
+source ~/RobotLab/field_setup.bash vision &&
 ros2 topic echo /vision/tip/detected
 ```
 
@@ -478,6 +508,7 @@ tip이 보이면 `data: true`가 반복 출력되어야 한다.
 Ctrl+C로 조회를 종료한 뒤, 다음 명령으로 큐브 좌표도 확인한다.
 
 ```bash
+source ~/RobotLab/field_setup.bash vision &&
 ros2 topic echo /vision/cube1/pixel
 ```
 
@@ -492,6 +523,7 @@ ros2 topic echo /vision/cube1/pixel
 tip을 촬영 영역 밖으로 이동하거나 가린 뒤 확인한다.
 
 ```bash
+source ~/RobotLab/field_setup.bash vision &&
 ros2 topic echo /vision/tip/detected
 ```
 
@@ -507,11 +539,11 @@ ros2 topic echo /vision/tip/detected
 
 Launch에서 Ctrl+C로 종료하고 카메라 프로세스가 끝났는지 확인한다.
 학습 중인 작업은 결과가 저장되기 전에 임의 종료하지 않는다.
-raw 데이터·학습 모델·runs는 실습 결과이므로 임시 파일처럼 삭제하지 않는다.
+raw 데이터·학습 모델·runs는 재학습과 비교에 사용하므로 임시 파일처럼 삭제하지 않는다.
 
 | 현상 | 확인할 내용 |
 |---|---|
-| CUDA False / torchvision 오류 | 준비된 GPU 환경과 Jetson용 라이브러리를 조교와 확인한다. |
+| CUDA False / torchvision 오류 | 1.2절에서 CUDA NMS를 확인하고 NVIDIA torch와 torchvision 버전을 대조한다. |
 | GStreamer NO / 카메라 열기 실패 | OpenCV, CSI 연결, sensor-id와 다른 프로세스 점유를 확인한다. |
 | GUI가 열리지 않음 | GUI 세션·DISPLAY와 OpenCV GUI를 확인한다. |
 | rclpy / cv_bridge 오류 | ROS setup과 가상환경의 시스템 모듈·NumPy 호환성을 확인한다. |
@@ -521,33 +553,33 @@ raw 데이터·학습 모델·runs는 실습 결과이므로 임시 파일처럼
 | Dataset YAML 경로 불일치 | 대응 설정으로 --prepare-only를 실행한다. |
 | Pose·Keypoint 수 불일치 | 시작 가중치와 학습 모델이 Pose 모델인지 확인한다. |
 | GPU 메모리 부족 | 다른 작업을 종료하고 batch·workers를 줄인다. |
-| Package / 실행 파일 / Launch 없음 | source_code 전체 복사와 폴더 구조, 재빌드, install/setup 적용을 확인한다. |
+| Package / 실행 파일 / Launch 없음 | ONESHOT 2-2절의 빌드와 `source ~/RobotLab/field_setup.bash vision` 적용을 확인한다. |
 | 학습 모델 없음 | 본 학습 완료와 .pt·.vision.json의 배치를 확인한다. |
-| 영상 수신 없음 | 카메라 노드의 영상 발행과 제공된 Sensor Data QoS를 확인한다. |
+| 영상 수신 없음 | 카메라 노드의 영상 발행과 구독자의 Sensor Data QoS를 확인한다. |
 | 엉뚱한 점·종류 출력 | 라벨 기준과 데이터 다양성을 확인한다. 임계값만 낮추지 않는다. |
 
 ---
 
-## 11. 실습 완료 체크리스트
+## 10. 배포 전 확인
 
-- [ ] 이번 실습이 지도학습인 이유와 학습·추론의 차이를 설명한다.
-- [ ] 완성 코드와 패키지 설정을 실행 위치에 배치한다.
+- [ ] 학습 대상 데이터셋과 배포 모델 경로를 확인한다.
+- [ ] `vision.yaml`의 클래스 순서와 `vision.json`을 대조한다.
 - [ ] 큐브 색과 tip 기준을 촬영 전에 기록하고 일관되게 라벨링한다.
 - [ ] 이미지·라벨 쌍과 Train/Validation 구성을 확인한다.
 - [ ] CUDA 환경에서 시험·본 학습을 완료한다.
 - [ ] vision_pose_best.pt와 대응하는 .vision.json을 확인한다.
 - [ ] 중앙·가장자리·가림·조명 변화·빈 작업판을 확인한다.
-- [ ] YOLO 실시간 화면의 Box와 기준점 검출 결과를 조교에게 검사받는다.
+- [ ] YOLO 실시간 화면의 Box와 기준점 검출 결과를 독립 평가 사진과 대조한다.
 - [ ] 실제 실패 사례 두 개와 보완할 촬영 조건을 기록한다.
-- [ ] 패키지를 빌드하고 완성 Launch를 실행한다.
+- [ ] 패키지를 빌드하고 검출 노드를 실행한다.
 - [ ] 터미널에서 검출 로그·pixel·detected가 계속 출력되고 미검출 시 false가 되는지 확인한다.
 - [ ] 카메라·추론을 종료하고 데이터와 학습 결과를 보관한다.
 
 ---
 
-## 12. 부록: 텀프로젝트 설정 확장
+## 11. 추가 클래스와 별도 모델 구성
 
-### 12.1 경로와 주요 옵션
+### 11.1 경로와 주요 옵션
 
 세 도구는 `--config 설정파일`을 지원한다.
 
@@ -557,15 +589,15 @@ raw 데이터·학습 모델·runs는 실습 결과이므로 임시 파일처럼
 | 학습 | --data, --weights, --name, --epochs, --batch, --workers, --device, --amp/--no-amp |
 | 모니터 | --model, --source, --sensor-id, --device, --confidence, --keypoint-confidence |
 
-설정 안의 상대 경로는 세 도구가 있는 ~/robotlab-field/vision 기준이다.
+설정 안의 상대 경로는 세 도구가 있는 ~/RobotLab/yolo 기준이다.
 --config 파일 위치를 바꾸어도 이 기준은 같다.
 CLI에서 상대 경로를 직접 지정하면 현재 터미널 위치가 기준이다.
-다른 장치로 옮긴 데이터는 대응 설정의 --prepare-only로 경로를 갱신한다.
+이미지 경로는 dataset.yaml 위치를 기준으로 해석한다. 이전에 절대 경로로 저장한 데이터만 --prepare-only로 다시 준비한다.
 
-### 12.2 클래스 추가 예시
+### 11.2 클래스 추가 예시
 
 ```bash
-cd ~/robotlab-field/vision
+source ~/RobotLab/field_setup.bash yolo &&
 cp yolo_vision/config/vision.yaml project.yaml
 ```
 
@@ -593,8 +625,9 @@ paths:
 ```
 
 ```bash
-python3 yolo_dataset_tool.py --config project.yaml
-python3 yolo_finetune.py --config project.yaml --name team_project
+source ~/RobotLab/field_setup.bash yolo &&
+python3 yolo_dataset_tool.py --config project.yaml &&
+python3 yolo_finetune.py --config project.yaml --name team_project &&
 python3 yolo_pose_live.py --config project.yaml
 ```
 
@@ -605,13 +638,14 @@ python3 yolo_pose_live.py --config project.yaml
 빌드·setup 적용 후 ROS에도 같은 설정과 모델을 지정한다.
 
 ```bash
-ros2 launch yolo_vision object_detection.launch.py \
+source ~/RobotLab/field_setup.bash vision &&
+env -u DISPLAY ros2 launch yolo_vision object_detection.launch.py \
   python_executable:="$(command -v python3)" \
-  config_path:="$VISION_DIR/project.yaml" \
-  model_path:="$VISION_DIR/yolo_vision/models/team_project.pt"
+  config_path:="$PWD/project.yaml" \
+  model_path:="$PWD/yolo_vision/models/team_project.pt"
 ```
 
 /vision/tool_marker/pixel, detected, confidence, bbox가 추가되어야 한다.
-이 확장은 기본 실습의 필수 완료 조건이 아니다.
+배포된 클래스와 기준점을 유지한다면 이 절을 생략한다.
 
 ---

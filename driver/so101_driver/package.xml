@@ -3,7 +3,7 @@
 <package format="3">
   <name>so101_driver</name>
   <version>0.1.0</version>
-  <description>SO-101 Feetech servo driver: /joint_states out, /joint_targets in, /safety/torque_enable (class week 6 arm_driver, driver parts only)</description>
+  <description>SO-101 Feetech servo driver: /joint_states out, /joint_targets in, /safety/torque_enable</description>
   <maintainer email="team13@example.com">Team 13</maintainer>
   <license>License not specified in supplied teaching materials</license>
 

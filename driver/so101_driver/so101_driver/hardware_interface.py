@@ -1,4 +1,4 @@
-"""Minimal Feetech servo interface for the SO-101 arm driver (from the class week 6 package)."""
+"""Minimal Feetech servo interface for the SO-101 arm driver."""
 
 import math
 from dataclasses import dataclass

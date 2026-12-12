@@ -20,7 +20,7 @@ camera:
   output_height: 480
   publish_hz: 20.0
 
-# 상대 경로는 이 파일 위치가 아니라 week7/을 기준으로 한다.
+# 상대 경로는 RobotLab의 yolo/를 기준으로 한다.
 paths:
   dataset: datasets/advanced
   weights: yolo11n-pose.pt

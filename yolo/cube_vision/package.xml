@@ -2,8 +2,8 @@
 <package format="3">
   <name>cube_vision</name>
   <version>2.0.0</version>
-  <description>Cube base_link pose topic on top of the yolo_vision YOLO detector (term project).</description>
-  <maintainer email="ta@example.com">Embedded Design Lab TA</maintainer>
+  <description>Cube base_link pose topic on top of the yolo_vision YOLO detector.</description>
+  <maintainer email="team13@example.com">Team 13</maintainer>
   <license>Apache-2.0</license>
 
   <buildtool_depend>ament_python</buildtool_depend>

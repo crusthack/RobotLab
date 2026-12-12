@@ -14,7 +14,7 @@
     jaw 끝에서 가장 가까운 꼭짓점으로 정한다 (영점 오차가 반 칸 30 mm보다 작으면 맞다. 터미널에 칸으로 표시).
     6–8곳을 모으면 shoulder_pan, shoulder_lift, elbow_flex, wrist_flex의 영점을 최소제곱으로 푼다.
     wrist_roll은 jaw 끝 위치에 거의 영향이 없어서 따로 맞춘다: 위에서 볼 때 jaw 면을 칸 선과 나란히 두고 R.
-    부호(joint_signs)를 먼저 맞춘다 (실물_실습안내 4.4). lift·elbow·wrist_flex 부호가 틀리면 RMS가 크게 나온다.
+    부호(joint_signs)를 먼저 맞춘다 (실물_운용_가이드 4.4). lift·elbow·wrist_flex 부호가 틀리면 RMS가 크게 나온다.
     shoulder_pan 부호가 틀리면 좌우가 뒤집힌 해도 똑같이 맞으므로 RMS로는 모른다: 터치마다 표시되는 꼭짓점의
     왼쪽·오른쪽이 실제와 같은지 본다.
 
@@ -71,7 +71,7 @@ def describe_corner(forward: int, left: int) -> str:
 
 @dataclass
 class Touch:
-    q_real: np.ndarray                # 드라이버 관절값 6개 (05 관절 순서로 정렬, 부호·영점 적용 전)
+    q_real: np.ndarray                # 드라이버 관절값 6개 (모델 관절 순서로 정렬, 부호·영점 적용 전)
     corner: Optional[tuple[int, int]] = None
 
 

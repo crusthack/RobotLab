@@ -8,4 +8,11 @@
 | 이 폴더의 `vision_pose_best.pt`와 `.vision.json` | 상단 카메라 검출 및 큐브 자세 계산 |
 | `cube_vision/config/top_camera_calibration.yaml` (비전 작업 폴더 기준) | 해당 카메라 설치에서 측정한 픽셀을 작업판 좌표로 변환 |
 
-기본 모델부터 확인하려면 ONESHOT을 따라 Jetson에 복사하고 배정 색상과 현장 보정을 확인한다. 새로 학습하면 `yolo_finetune.py`가 학습 결과의 `best.pt`를 이 폴더에 복사하고 JSON도 갱신한다. 기존 모델로 돌아갈 계획이라면 두 파일을 함께 보관한다. [촬영·학습·보정](../../README.md) · [Jetson 실행](../../../ONESHOT.md)
+Jetson의 `~/RobotLab/yolo`에서 기본 모델을 확인한다.
+
+```bash
+source ~/RobotLab/field_setup.bash yolo &&
+ls -lh yolo_vision/models/vision_pose_best.{pt,vision.json}
+```
+
+[ONESHOT](../../../ONESHOT.md) 3절에서 대상 색상과 현장 보정을 확인한다. 새로 학습하면 `yolo_finetune.py`가 학습 결과의 `best.pt`를 이 폴더에 복사하고 JSON도 갱신한다. 기존 모델로 돌아갈 계획이라면 두 파일을 함께 보관한다. [촬영·학습·보정](../../README.md) · [Jetson 실행](../../../ONESHOT.md)

@@ -7,11 +7,11 @@ n_envs: 8
 device: cuda
 curriculum: true
 randomize: true
-init_policy: ../../Doc/05_RobotLab_SAC_Curriculum/policies/asym_s13_v1_policy_best.zip
+init_policy: ../../Doc/01_RobotLab_SAC_Curriculum/policies/asym_s13_v1_policy_best.zip
 critic_warmup_steps: 50000
 bc_weight: 0.4
 bc_target: teacher
-teacher: ../../Doc/05_RobotLab_SAC_Curriculum/policies/teacher_s13_v3_policy_final.zip
+teacher: ../../Doc/01_RobotLab_SAC_Curriculum/policies/teacher_s13_v3_policy_final.zip
 ent_coef: '0.005'
 student_history: 4
 environment_version: pick_place_v2

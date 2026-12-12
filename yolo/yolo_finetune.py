@@ -60,8 +60,9 @@ def fine_tune(args, config):
     dataset = yaml.safe_load(data.read_text(encoding="utf-8"))
     if dataset.get("names") != config.names or dataset.get("kpt_shape") != [1, 3]:
         raise ValueError("dataset.yaml의 클래스/Keypoint 설정이 vision.yaml과 다릅니다.")
-    # Regenerate paths after copying a dataset to another machine.
-    if Path(dataset["path"]).resolve() != data.parent:
+    # Ultralytics uses the absolute YAML file's parent when path is omitted.
+    # Older manifests may still point to the original machine.
+    if dataset.get("path") and Path(dataset["path"]).resolve() != data.parent:
         raise ValueError("dataset.yaml 경로가 현재 위치와 다릅니다. --prepare-only로 경로를 갱신하세요.")
     for split in ("train", "val"):
         labels = list((data.parent / "labels" / split).glob("*.txt"))
@@ -71,11 +72,11 @@ def fine_tune(args, config):
             validate_label_text(label.read_text(encoding="utf-8"), config)
     weights = args.weights.expanduser().resolve() if args.weights else config.path_for("weights")
     if not weights.is_file():
-        raise FileNotFoundError(f"로컬 Pose 사전학습 가중치가 없습니다: {weights}. 조교에게 확인하세요.")
+        raise FileNotFoundError(f"로컬 Pose 사전학습 가중치가 없습니다: {weights}. vision.yaml의 paths.weights 또는 --weights를 확인하세요.")
     options = training_options(args, config)
     import torch
     if str(options["device"]) != "cpu" and not torch.cuda.is_available():
-        raise RuntimeError("CUDA를 사용할 수 없습니다. NVIDIA PyTorch 환경을 조교와 확인하세요.")
+        raise RuntimeError("CUDA를 사용할 수 없습니다. NVIDIA PyTorch 설치와 GPU 접근 권한을 확인하세요.")
     from ultralytics import YOLO
     model = YOLO(str(weights))
     if model.task != "pose":

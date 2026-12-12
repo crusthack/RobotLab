@@ -63,7 +63,7 @@ def main():
     capture = open_source(config, args.source, args.sensor_id)
     count, last_print = 0, 0.0
     try:
-        view = FullscreenView("Week 7 YOLO monitor")
+        view = FullscreenView("RobotLab · YOLO monitor")
         while True:
             started = time.monotonic()
             ok, frame = capture.read()

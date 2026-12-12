@@ -1,1 +1,1 @@
-"""Week 7 configurable cube and tip pixel detection."""
+"""RobotLab configurable cube and tip pixel detection."""

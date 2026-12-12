@@ -1,8 +1,8 @@
-# 05 정책 노드(ros_node)와 점검 노드(joint_check) 공통 파라미터 — 이 Jetson의 SO-101 + so101_driver용 시작값.
-# 실물_실습안내.md 4절 순서로 확인하며 고친다. (so101_driver joints.yaml이 이미 sign·zero_offset을 적용한 뒤의 값 기준)
+# 실물 정책과 관절 점검에 사용하는 파라미터 — 이 Jetson의 SO-101 + so101_driver용 시작값.
+# 실물_운용_가이드.md 4절 순서로 확인하며 고친다. (so101_driver joints.yaml이 이미 sign·zero_offset을 적용한 뒤의 값 기준)
 /**:
   ros__parameters:
-    # so101_driver joints.yaml의 이름이 05 모델 이름·순서와 같다.
+    # so101_driver joints.yaml의 이름이 정책 모델 이름·순서와 같다.
     joint_names: [shoulder_pan, shoulder_lift, elbow_flex, wrist_flex, wrist_roll, gripper]
     joint_signs: [1.0, 1.0, 1.0, 1.0, 1.0, 1.0]      # q_sim = sign × q_real + offset  (4.4절에서 확인)
     # 팔 관절 영점은 so101_driver joints.yaml과 같다(0). 그리퍼: 실물은 25 mm 큐브를 +0.219 rad에서 쥐고(시뮬레이션 −0.097),

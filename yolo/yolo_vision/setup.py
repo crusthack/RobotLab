@@ -18,9 +18,9 @@ setup(
     ],
     install_requires=["setuptools", "numpy", "PyYAML"],
     zip_safe=True,
-    maintainer="Embedded Design Lab TA",
-    maintainer_email="ta@example.com",
-    description="Week 7 configurable cube1, cube2, and tip pixel detection",
+    maintainer="Team 13",
+    maintainer_email="team13@example.com",
+    description="RobotLab configurable cube1, cube2, and tip pixel detection",
     license="Apache-2.0",
     entry_points={
         "console_scripts": [
