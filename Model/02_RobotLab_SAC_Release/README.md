@@ -1,5 +1,7 @@
 # 02 · SAC Release
 
+[02 v1.1 실물 실행](v1.1/README.md) · [업데이트 방향과 목표 정렬](../../02_v1.1_업데이트.md)
+
 **실물 실행은 [ONESHOT](../../ONESHOT.md)에서 02를 선택한다.** 기본 가중치는 `candidates/z12/policies/policy_z12_router90.zip`이다. ONESHOT은 Jetson의 `~/RobotLab/outputs/02`에 패키지와 12 mm용 설정·작업판·가중치를 함께 복사한다.
 
 | 용도 | 정책 | 고정 복합 320회 |

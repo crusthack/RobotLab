@@ -6,6 +6,7 @@
 |---|---|---|
 | 01 | [SAC Curriculum 학생](01_RobotLab_SAC_Curriculum/README.md) | `policies/asym_s13_v4l_policy_best.zip` |
 | 02 | [SAC Release 12 mm](02_RobotLab_SAC_Release/README.md) | `policies/policy_z12_router90.zip` |
+| 02 v1.1 | [실물 안정화 버전](02_RobotLab_SAC_Release/v1.1/README.md) | 같은 12 mm 정책을 별도 설치 |
 
 02의 표에 표시된 경로는 배포 준비를 마친 후의 위치다. 저장소 원본에서는 `candidates/z12/` 아래에 있다. ONESHOT 2-4절에서 `outputs/02`에 12 mm 설정을 준비한다. `source ~/RobotLab/field_setup.bash 01`은 01 원본에서, `source ~/RobotLab/field_setup.bash 02`는 이 실행 사본에서 정책을 선택한다.
 
