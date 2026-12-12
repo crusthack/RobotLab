@@ -9,11 +9,11 @@ import shutil
 import sys
 
 ROOT = Path(__file__).resolve().parent
-sys.path.insert(0, str(ROOT / "week07_vision_control"))
-from week07_vision_control.vision_common import (
+sys.path.insert(0, str(ROOT / "yolo_vision"))
+from yolo_vision.vision_common import (
     check_contract, load_config, model_contract_path, validate_model, write_contract,
 )
-DEFAULT_CONFIG = ROOT / "week07_vision_control/config/vision.yaml"
+DEFAULT_CONFIG = ROOT / "yolo_vision/config/vision.yaml"
 
 
 def parse_arguments():
@@ -21,7 +21,7 @@ def parse_arguments():
     p.add_argument("--config", type=Path, default=DEFAULT_CONFIG)
     p.add_argument("--data", type=Path, help="Prepared dataset.yaml")
     p.add_argument("--weights", type=Path, help="Local pose seed weights")
-    p.add_argument("--name", default="week7_pose", help="Unique training run name")
+    p.add_argument("--name", default="cube_pose", help="Unique training run name")
     for name in ("epochs", "batch", "workers", "patience", "imgsz"):
         p.add_argument("--"+name, type=int)
     p.add_argument("--device")
@@ -100,7 +100,7 @@ def main():
     args = parse_arguments()
     config = load_config(args.config, ROOT)
     if args.export_only:
-        from week07_vision_control.vision_common import load_model
+        from yolo_vision.vision_common import load_model
         model_path = args.export_only.expanduser().resolve()
         if not args.export:
             raise ValueError("--export-only에는 --export onnx 또는 engine이 필요합니다.")
@@ -109,7 +109,7 @@ def main():
         model_path = fine_tune(args, config)
         model = None
     if args.export:
-        from week07_vision_control.vision_common import load_model
+        from yolo_vision.vision_common import load_model
         model = model or load_model(model_path, config)
         device = args.device or config.data["training"]["device"]
         exported = Path(model.export(format=args.export, imgsz=args.imgsz or config.data["training"]["imgsz"],

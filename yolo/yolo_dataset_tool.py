@@ -18,12 +18,12 @@ import numpy as np
 import yaml
 
 ROOT = Path(__file__).resolve().parent
-sys.path.insert(0, str(ROOT / "week07_vision_control"))
-from week07_vision_control.vision_common import (
+sys.path.insert(0, str(ROOT / "yolo_vision"))
+from yolo_vision.vision_common import (
     check_contract, class_color, load_config, open_source, sample_frame, write_contract,
 )
 
-DEFAULT_CONFIG = ROOT / "week07_vision_control/config/vision.yaml"
+DEFAULT_CONFIG = ROOT / "yolo_vision/config/vision.yaml"
 
 
 @dataclass(frozen=True)

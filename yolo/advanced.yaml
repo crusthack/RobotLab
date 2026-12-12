@@ -25,7 +25,7 @@ paths:
   dataset: datasets/advanced
   weights: yolo11n-pose.pt
   runs: runs
-  model: week07_vision_control/models/advanced.pt
+  model: yolo_vision/models/advanced.pt
 
 training:
   epochs: 100

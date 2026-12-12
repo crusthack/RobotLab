@@ -70,7 +70,7 @@ def load_config(path, root=None):
     for key in ("confidence", "keypoint_confidence", "iou"):
         if not 0 <= float(data["inference"][key]) <= 1:
             raise ValueError(f"inference.{key}는 [0, 1] 범위여야 합니다.")
-    # Installed ROS nodes pass their share directory explicitly; scripts pass week7/.
+    # Installed ROS nodes pass their share directory explicitly; scripts pass yolo/.
     return VisionConfig(path, Path(root).resolve() if root else path.parents[2], data)
 
 

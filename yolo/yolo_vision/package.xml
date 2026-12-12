@@ -1,6 +1,6 @@
 <?xml version="1.0"?>
 <package format="3">
-  <name>week07_vision_control</name>
+  <name>yolo_vision</name>
   <version>4.0.0</version>
   <description>Week 7 configurable YOLO Pose camera and pixel topics.</description>
   <maintainer email="ta@example.com">Embedded Design Lab TA</maintainer>

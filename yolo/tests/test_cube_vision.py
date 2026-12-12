@@ -1,4 +1,4 @@
-"""Tests for calibration and the week7-detection -> cube pose layer (no camera, ROS or Ultralytics needed).
+"""Tests for calibration and the yolo_vision-detection -> cube pose layer (no camera, ROS or Ultralytics needed).
 
     cd yolo && python3 -m pytest -q tests
 """
@@ -14,16 +14,16 @@ import numpy as np
 import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / "week07_vision_control"))
+sys.path.insert(0, str(ROOT / "yolo_vision"))
 sys.path.insert(0, str(ROOT / "cube_vision"))
 
 from cube_vision.cube_geometry import (  # noqa: E402
     BoardCalibration, BoardGrid, calibration_targets, placement_problem, draw_cube_pose, estimate_cube_pose, fit_calibration, load_calibration, load_pose_settings,
     segment_cube, wrap_quarter,
 )
-from week07_vision_control.vision_common import load_config  # noqa: E402
+from yolo_vision.vision_common import load_config  # noqa: E402
 
-WEEK7_CONFIG = ROOT / "week07_vision_control/config/vision.yaml"
+WEEK7_CONFIG = ROOT / "yolo_vision/config/vision.yaml"
 CUBE_CONFIG = ROOT / "cube_vision/config/cube_pose.yaml"
 SIZE = 0.025
 GREEN = (40, 200, 40)          # BGR, inside the default HSV range
@@ -47,7 +47,7 @@ def square(center, yaw, size=SIZE):
 
 
 def render(center, yaw, size=SIZE, color=GREEN):
-    """Gray board image with one cube top face drawn, and the week7 detection (bbox, box center) for it."""
+    """Gray board image with one cube top face drawn, and the yolo_vision detection (bbox, box center) for it."""
     image = np.full((480, 640, 3), 120, np.uint8)
     polygon = np.rint(to_pixels(square(center, yaw, size))).astype(np.int32)
     cv2.fillPoly(image, [polygon], color)
@@ -72,11 +72,11 @@ def calibration():
 
 
 # ------------------------------------------------------------------ settings
-def test_week7_config_and_target_class(config, settings):
+def test_vision_config_and_target_class(config, settings):
     assert config.contract()["kpt_shape"] == [1, 3]
     assert settings.target_class == "cube1"
     assert config.classes[list(config.names.values()).index("cube1")]["point_mode"] == "box_center"
-    assert config.path_for("model") == (ROOT / "week07_vision_control/models/vision_pose_best.pt").resolve()
+    assert config.path_for("model") == (ROOT / "yolo_vision/models/vision_pose_best.pt").resolve()
 
 
 def test_unknown_target_class_is_rejected(tmp_path):
@@ -138,7 +138,7 @@ def test_placement_problem_catches_unmoved_cube_and_wrong_corner():
 
 
 
-# ------------------------------------------------------------------ pose from a week7 detection
+# ------------------------------------------------------------------ pose from a yolo_vision detection
 @pytest.mark.parametrize("yaw_deg", [0, 12, 30, 44, -20, -40, 75])
 def test_pose_from_box_center_and_color_mask(yaw_deg, calibration, settings):
     center = (0.31, 0.03)

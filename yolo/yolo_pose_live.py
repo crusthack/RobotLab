@@ -10,8 +10,8 @@ import time
 import cv2
 
 ROOT = Path(__file__).resolve().parent
-sys.path.insert(0, str(ROOT / "week07_vision_control"))
-from week07_vision_control.vision_common import (
+sys.path.insert(0, str(ROOT / "yolo_vision"))
+from yolo_vision.vision_common import (
     draw_detections, load_config, load_model, open_source, predict, sample_frame,
 )
 from yolo_dataset_tool import DEFAULT_CONFIG, FullscreenView, window_closed

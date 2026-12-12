@@ -1,6 +1,6 @@
 # [7주차] 컴퓨터 비전과 머신러닝 입문 — 실습 안내서
 
-이 문서는 수업 원본의 `week07_vision_control`을 설명한다. 현재 저장소에서 사용하는 클래스·파일명·ROS 토픽은 [cube_vision 프로젝트 안내](../README.md)를 따른다.
+이 문서는 수업 원본의 `week07_vision_control`을 설명한다. 이 저장소에서는 같은 패키지를 `yolo/yolo_vision`으로 이름만 바꿨으므로, 명령의 `week07_vision_control`은 `yolo_vision`으로 읽는다. 현재 저장소에서 사용하는 클래스·파일명·ROS 토픽은 [cube_vision 프로젝트 안내](../README.md)를 따른다.
 
 
 > 큐브 두 개와 tip의 정답을 직접 만들고, Jetson GPU로 지도학습한 뒤 새로운 장면에서 확인한다.

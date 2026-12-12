@@ -41,8 +41,8 @@ KNOWN_POLICIES = {
 START_X = (0.270, 0.330)
 START_Y = (-0.060, 0.060)
 SQUARE_M, RED_DOT = 0.060, np.array([0.270, 0.0])
-CALIBRATION_CANDIDATES = ("~/yolo/cube_vision/config/top_camera_calibration.yaml",
-                          "~/week7/cube_vision/config/top_camera_calibration.yaml")
+CALIBRATION_CANDIDATES = ("~/robotlab-field/vision/cube_vision/config/top_camera_calibration.yaml",
+                          "~/yolo/cube_vision/config/top_camera_calibration.yaml")
 
 
 @dataclass

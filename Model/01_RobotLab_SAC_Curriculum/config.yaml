@@ -43,7 +43,7 @@ task:
     ik_damping: 0.015
     max_joint_delta_rad: 0.22
     # 관절 목표 변화 속도 상한 (rad/s): shoulder_pan, shoulder_lift, elbow_flex, wrist_flex, wrist_roll, gripper.
-    # 수업 week6 드라이버의 속도 제한과 같다 (2026-12-10 확인. shoulder_pan은 값을 받지 못해 1.0으로 둠).
+    # so101_driver(수업 6주차 드라이버)의 속도 제한과 같다 (2026-12-10 확인. shoulder_pan은 값을 받지 못해 1.0으로 둠).
     # 정책 목표를 이 안에서만 바꾸므로 실물 드라이버가 목표를 따로 늦추지 않는다. null이면 제한 없음 (asym_s13_v1까지).
     # 그리퍼는 gripper.max_delta_rad(0.15/step = 3 rad/s)와 이 값 중 작은 쪽, wrist_roll은 roll_action_scale_rad와 이 값 중 작은 쪽.
     max_joint_speed_rad_s: [1.0, 1.0, 1.0, 1.5, 2.0, 2.0]

@@ -10,13 +10,13 @@ from launch_ros.actions import Node
 
 
 def generate_launch_description():
-    share = Path(get_package_share_directory("week07_vision_control"))
+    share = Path(get_package_share_directory("yolo_vision"))
     return LaunchDescription([
         DeclareLaunchArgument("config_path", default_value=str(share / "config/vision.yaml")),
         DeclareLaunchArgument("model_path", default_value=str(share / "models/vision_pose_best.pt")),
         DeclareLaunchArgument("python_executable", default_value=sys.executable),
         Node(
-            package="week07_vision_control",
+            package="yolo_vision",
             executable="top_camera_publisher",
             name="top_camera_publisher",
             output="screen",
@@ -26,7 +26,7 @@ def generate_launch_description():
             cmd=[
                 LaunchConfiguration("python_executable"),
                 "-m",
-                "week07_vision_control.yolo_object_detector",
+                "yolo_vision.yolo_object_detector",
                 "--ros-args",
                 "-p", ["config_path:=", LaunchConfiguration("config_path")],
                 "-p", ["model_path:=", LaunchConfiguration("model_path")],

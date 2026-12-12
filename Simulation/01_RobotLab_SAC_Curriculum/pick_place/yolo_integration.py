@@ -226,10 +226,10 @@ def main(argv: Optional[list[str]] = None) -> int:
     os.environ.setdefault("MUJOCO_GL", "egl")
     child_env = dict(os.environ, PYTHONUNBUFFERED="1")
 
-    week7_share = yolo_dir / "install/week07_vision_control/share/week07_vision_control"
+    vision_share = yolo_dir / "install/yolo_vision/share/yolo_vision"
     cube_share = yolo_dir / "install/cube_vision/share/cube_vision"
     calibration_path = out / "sim_top_camera_calibration.yaml"
-    vision_config = week7_share / "config/vision.yaml"
+    vision_config = vision_share / "config/vision.yaml"
     config_note = {}
     if image_mode:
         from .env import PickPlaceEnv
@@ -304,7 +304,7 @@ def main(argv: Optional[list[str]] = None) -> int:
                        f"exec {shlex.quote(str(args.vision_python))} -m cube_vision.cube_pose_detector --ros-args "
                        f"-r __node:=cube_pose_detector "
                        f"-p config_path:={shlex.quote(str(vision_config))} "
-                       f"-p model_path:={shlex.quote(str(week7_share / 'models/vision_pose_best.pt'))} "
+                       f"-p model_path:={shlex.quote(str(vision_share / 'models/vision_pose_best.pt'))} "
                        f"-p cube_config_path:={shlex.quote(str(cube_share / 'config/cube_pose.yaml'))} "
                        f"-p calibration_path:={shlex.quote(str(calibration_path))}")
             detector_env = {k: v for k, v in child_env.items() if k != "VIRTUAL_ENV"}

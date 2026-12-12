@@ -3,7 +3,7 @@ import os
 
 from setuptools import find_packages, setup
 
-package_name = "week07_vision_control"
+package_name = "yolo_vision"
 
 setup(
     name=package_name,
@@ -24,8 +24,8 @@ setup(
     license="Apache-2.0",
     entry_points={
         "console_scripts": [
-            "top_camera_publisher = week07_vision_control.top_camera_publisher:main",
-            "yolo_object_detector = week07_vision_control.yolo_object_detector:main",
+            "top_camera_publisher = yolo_vision.top_camera_publisher:main",
+            "yolo_object_detector = yolo_vision.yolo_object_detector:main",
         ],
     },
 )

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""ROS node: week7 YOLO detector + cube base_link pose.
+"""ROS node: yolo_vision YOLO detector + cube base_link pose.
 
-week07_vision_control.yolo_object_detector를 그대로 이어받아 week7 토픽을 모두 내고
+yolo_vision.yolo_object_detector를 그대로 이어받아 yolo_vision 토픽을 모두 내고
 (/vision/<class>/pixel, detected, confidence, bbox, /vision/debug_image), 추론을 한 번 더 하지 않고
 같은 결과로 target_class(기본 cube1)의 위치를 추가로 낸다.
 
@@ -21,15 +21,15 @@ import time
 from ament_index_python.packages import get_package_share_directory
 from geometry_msgs.msg import PoseStamped
 import rclpy
-from week07_vision_control.vision_common import draw_detections, predict, sample_frame
-from week07_vision_control.yolo_object_detector import YoloObjectDetector
+from yolo_vision.vision_common import draw_detections, predict, sample_frame
+from yolo_vision.yolo_object_detector import YoloObjectDetector
 
 from .cube_geometry import draw_cube_pose, estimate_cube_pose, format_pose, load_calibration, load_pose_settings
 
 
 class CubePoseDetector(YoloObjectDetector):
     def __init__(self):
-        super().__init__()          # week7: config_path, model_path, 모델, week7 토픽, /top_cam 구독
+        super().__init__()          # yolo_vision: config_path, model_path, 모델, yolo_vision 토픽, /top_cam 구독
         share = Path(get_package_share_directory("cube_vision"))
         self.declare_parameter("cube_config_path", str(share / "config/cube_pose.yaml"))
         self.declare_parameter("calibration_path", str(share / "config/top_camera_calibration.yaml"))
@@ -39,7 +39,7 @@ class CubePoseDetector(YoloObjectDetector):
         calibration_path = self.get_parameter("calibration_path").value
         self._calibration = load_calibration(calibration_path, self._config.size)
         if self._calibration is None:
-            self.get_logger().warning(f"No calibration at {calibration_path}: week7 pixel topics only (no pose)")
+            self.get_logger().warning(f"No calibration at {calibration_path}: yolo_vision pixel topics only (no pose)")
         else:
             self.get_logger().info(f"Calibration RMS {self._calibration.rms_error_m*1000:.1f} mm: {calibration_path}")
         pose_topic = self.get_parameter("pose_topic").value

@@ -2,7 +2,7 @@
 <package format="3">
   <name>cube_vision</name>
   <version>2.0.0</version>
-  <description>Cube base_link pose topic on top of the week07_vision_control YOLO detector (term project).</description>
+  <description>Cube base_link pose topic on top of the yolo_vision YOLO detector (term project).</description>
   <maintainer email="ta@example.com">Embedded Design Lab TA</maintainer>
   <license>Apache-2.0</license>
 
@@ -15,7 +15,7 @@
   <depend>rclpy</depend>
   <depend>sensor_msgs</depend>
   <depend>std_msgs</depend>
-  <exec_depend>week07_vision_control</exec_depend>
+  <exec_depend>yolo_vision</exec_depend>
   <exec_depend>python3-numpy</exec_depend>
   <exec_depend>python3-opencv</exec_depend>
   <exec_depend>python3-yaml</exec_depend>

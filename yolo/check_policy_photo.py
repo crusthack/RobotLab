@@ -6,8 +6,8 @@ import sys
 import cv2
 
 ROOT = Path(__file__).resolve().parent
-sys.path[:0] = [str(ROOT / "week07_vision_control"), str(ROOT / "cube_vision")]
-from week07_vision_control.vision_common import load_config, load_model, predict, sample_frame
+sys.path[:0] = [str(ROOT / "yolo_vision"), str(ROOT / "cube_vision")]
+from yolo_vision.vision_common import load_config, load_model, predict, sample_frame
 from cube_vision.cube_geometry import estimate_cube_pose, format_pose, load_calibration, load_pose_settings
 
 
@@ -15,7 +15,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--image", type=Path, required=True)
     parser.add_argument("--model", type=Path)
-    parser.add_argument("--config", type=Path, default=ROOT / "week07_vision_control/config/vision.yaml")
+    parser.add_argument("--config", type=Path, default=ROOT / "yolo_vision/config/vision.yaml")
     parser.add_argument("--cube-config", type=Path, default=ROOT / "cube_vision/config/cube_pose.yaml")
     parser.add_argument("--calibration", type=Path, default=ROOT / "cube_vision/config/top_camera_calibration.yaml")
     parser.add_argument("--device")

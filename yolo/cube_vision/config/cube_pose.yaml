@@ -1,5 +1,5 @@
-# week7 YOLO 검출 -> base_link 큐브 xy·yaw (cube_vision 프로젝트 층 설정)
-# 클래스·카메라·학습·추론 설정은 week07_vision_control/config/vision.yaml 하나만 쓴다 (여기 두지 않음).
+# yolo_vision YOLO 검출 -> base_link 큐브 xy·yaw (cube_vision 프로젝트 층 설정)
+# 클래스·카메라·학습·추론 설정은 yolo_vision/config/vision.yaml 하나만 쓴다 (여기 두지 않음).
 
 # /vision/cube/pose로 내보낼 YOLO 클래스 (week07 vision.yaml의 classes 이름)
 target_class: cube1

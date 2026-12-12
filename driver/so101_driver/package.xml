@@ -1,0 +1,20 @@
+<?xml version="1.0"?>
+<?xml-model href="http://download.ros.org/schema/package_format3.xsd" schematypens="http://www.w3.org/2001/XMLSchema"?>
+<package format="3">
+  <name>so101_driver</name>
+  <version>0.1.0</version>
+  <description>SO-101 Feetech servo driver: /joint_states out, /joint_targets in, /safety/torque_enable (class week 6 arm_driver, driver parts only)</description>
+  <maintainer email="team13@example.com">Team 13</maintainer>
+  <license>License not specified in supplied teaching materials</license>
+
+  <depend>ament_index_python</depend>
+  <depend>rclpy</depend>
+  <depend>sensor_msgs</depend>
+  <depend>std_msgs</depend>
+
+  <exec_depend>python3-yaml</exec_depend>
+
+  <export>
+    <build_type>ament_python</build_type>
+  </export>
+</package>

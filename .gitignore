@@ -40,6 +40,9 @@ yolo/datasets/
 yolo/build/
 yolo/install/
 yolo/log/
+driver/build/
+driver/install/
+driver/log/
 
 # Repository documentation includes selected evaluation videos and reports.
 !Doc/**/*.mp4

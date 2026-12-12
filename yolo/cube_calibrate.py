@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Top camera -> robot base_link calibration with the week7 YOLO detector, and a live pose check.
+"""Top camera -> robot base_link calibration with the yolo_vision YOLO detector, and a live pose check.
 
     python3 cube_calibrate.py            # 보정: cube_pose.yaml calibration.points_cells(칸 꼭짓점) 순서대로 진행
     python3 cube_calibrate.py --check    # 확인: 큐브 base_link xy (mm), yaw, 색상 분할 윤곽을 실시간 표시
@@ -31,9 +31,9 @@ import cv2
 import numpy as np
 
 ROOT = Path(__file__).resolve().parent
-sys.path.insert(0, str(ROOT / "week07_vision_control"))
+sys.path.insert(0, str(ROOT / "yolo_vision"))
 sys.path.insert(0, str(ROOT / "cube_vision"))
-from week07_vision_control.vision_common import (
+from yolo_vision.vision_common import (
     draw_detections, load_config, load_model, open_source, predict, sample_frame,
 )
 from cube_vision.cube_geometry import (
@@ -49,7 +49,7 @@ WRONG_CORNER_M = 0.020          # 예상 위치에서 이보다 멀면 다른 �
 
 def parse_arguments():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("--config", type=Path, default=DEFAULT_CONFIG, help="week7 vision.yaml (클래스·카메라·추론)")
+    p.add_argument("--config", type=Path, default=DEFAULT_CONFIG, help="yolo_vision vision.yaml (클래스·카메라·추론)")
     p.add_argument("--cube-config", type=Path, default=DEFAULT_CUBE_CONFIG)
     p.add_argument("--model", type=Path, help="기본: vision.yaml paths.model")
     p.add_argument("--calibration", type=Path, help="기본: cube_pose.yaml paths.calibration")
@@ -62,7 +62,7 @@ def parse_arguments():
 
 
 class Detector:
-    """Camera frame -> (output-size frame, week7 detections, target detection or None)."""
+    """Camera frame -> (output-size frame, yolo_vision detections, target detection or None)."""
 
     def __init__(self, args, config, settings):
         self.config, self.settings = config, settings
@@ -120,7 +120,7 @@ def collect_placements(detector, settings, targets, frames):
     image_size = detector.config.size
     message, announced = "", -1
     try:
-        view = FullscreenView("Cube calibration (week7 YOLO)")
+        view = FullscreenView("Cube calibration (yolo_vision YOLO)")
         index = 0
         while index < len(targets):
             target_xy, label, label_ko = targets[index]

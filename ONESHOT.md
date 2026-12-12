@@ -1,6 +1,6 @@
 # ONESHOT · 01/02 실물 한 회차
 
-**준비물** · Git을 사용할 수 있는 Ubuntu WSL, 수업용 Jetson(ROS 2, week6 드라이버, week7 비전 환경), 상단 카메라, 작업판, 배정 색상의 25 mm 큐브. 아래 블록은 표시된 장치와 터미널에서 한 줄씩 실행한다. 진행 중 오류가 나오면 해당 단계의 정상 출력을 먼저 확인한다.
+**준비물** · Git을 사용할 수 있는 Ubuntu WSL, 수업용 Jetson(ROS 2, 수업에서 Ultralytics를 설치한 비전 가상환경, Feetech 서보 SDK), 상단 카메라, 작업판, 배정 색상의 25 mm 큐브. 아래 블록은 표시된 장치와 터미널에서 한 줄씩 실행한다. 진행 중 오류가 나오면 해당 단계의 정상 출력을 먼저 확인한다.
 
 | 어디서 | 작업 위치 | 완료 확인 |
 |---|---|---|
@@ -53,15 +53,16 @@ git clone --depth 1 --single-branch --branch main https://github.com/kmwook03/Ro
 ```bash
 cd "$HOME/src/RobotLab"
 test -f ONESHOT.md && pwd  # WSL 저장소 위치 확인
-ssh "$jetson" 'mkdir -p ~/robotlab-field/{01,02,vision}'
+ssh "$jetson" 'mkdir -p ~/robotlab-field/{01,02,vision,driver}'
 rsync -a Model/01_RobotLab_SAC_Curriculum/ "$jetson:robotlab-field/01/"
 rsync -a --exclude=candidates Model/02_RobotLab_SAC_Release/ "$jetson:robotlab-field/02/"
-rsync -a Model/02_RobotLab_SAC_Release/candidates/z12/{config,models,policies} "$jetson:robotlab-field/02/"
+rsync -a --checksum Model/02_RobotLab_SAC_Release/candidates/z12/{config,models,policies} "$jetson:robotlab-field/02/"
 rsync -a --exclude=.venv --exclude=build --exclude=install --exclude=log --exclude=datasets yolo/ "$jetson:robotlab-field/vision/"
+rsync -a --exclude=build --exclude=install --exclude=log driver/ "$jetson:robotlab-field/driver/"
 ssh "$jetson"                                    # 이후 명령은 Jetson에서 실행
 ```
 
-02의 마지막 복사 명령이 정책 입력과 제어기 높이 하한을 같은 12 mm로 맞춘다. 현장 사진으로 새 YOLO를 학습하려면 [사진 수집·라벨·학습 안내](yolo/docs/week7_practice.md)를 따른 뒤 학습한 `.pt`와 같은 이름의 `.vision.json`을 `~/robotlab-field/vision/week07_vision_control/models/`에 배치한다. 아래 기본 파일명은 `vision_pose_best.pt`다.
+02의 마지막 복사 명령이 정책 입력과 제어기 높이 하한을 같은 12 mm로 맞춘다. 기본 `config.yaml`과 크기·시각이 같아 `--checksum` 없이는 rsync가 덮어쓰지 않으므로 옵션을 빼지 않는다. 현장 사진으로 새 YOLO를 학습하려면 [사진 수집·라벨·학습 안내](yolo/docs/week7_practice.md)를 따른 뒤 학습한 `.pt`와 같은 이름의 `.vision.json`을 `~/robotlab-field/vision/yolo_vision/models/`에 배치한다. 아래 기본 파일명은 `vision_pose_best.pt`다.
 
 ## Jetson 터미널에서 ROS 환경 확인
 
@@ -108,12 +109,22 @@ cd ~/robotlab-field/vision
 IFS= read -r -p '이 Jetson의 YOLO 가상환경 폴더 절대 경로: ' vision_env
 test -f "$vision_env/bin/activate" && source "$vision_env/bin/activate"
 python -c 'import rclpy, cv2, ultralytics; print(ultralytics.__version__)'
-colcon build --base-paths week07_vision_control cube_vision --symlink-install --packages-select week07_vision_control cube_vision
+colcon build --base-paths yolo_vision cube_vision --symlink-install --packages-select yolo_vision cube_vision
 source install/setup.bash
 ros2 pkg prefix cube_vision                       # 이번 vision/install 아래 경로
 ```
 
-정상 출력은 MuJoCo 3.11.0, Ultralytics 8.3.253, colcon 두 패키지 완료다. 수업용 비전 가상환경이 없거나 import가 실패하면 [week7 환경 설치](yolo/docs/week7_practice.md)의 Python 패키지 설치 절차를 먼저 마친다. Jetson NVIDIA torch를 재사용하는 대안은 [01 설치 안내 2.2절](Model/01_RobotLab_SAC_Curriculum/실물_실습안내.md)에 있다.
+**2-3. 팔 드라이버.** 같은 Jetson에서 저장소의 `so101_driver`(수업 6주차 `week06_ee_control`의 드라이버 부분)를 빌드한다. 가상환경 없이 ROS 환경만 적용한 터미널에서 실행한다.
+
+```bash
+cd ~/robotlab-field/driver
+python3 -c 'import vassar_feetech_servo_sdk' || python3 -m pip install --user vassar-feetech-servo-sdk
+colcon build --symlink-install --packages-select so101_driver
+source install/setup.bash
+ros2 pkg prefix so101_driver                      # ~/robotlab-field/driver/install/so101_driver
+```
+
+정상 출력은 MuJoCo 3.11.0, Ultralytics 8.3.253, colcon 패키지 완료(비전 두 개, 드라이버 한 개)다. 수업용 비전 가상환경이 없거나 import가 실패하면 [수업 비전 환경 설치](yolo/docs/week7_practice.md)의 Python 패키지 설치 절차를 먼저 마친다. Jetson NVIDIA torch를 재사용하는 대안은 [01 설치 안내 2.2절](Model/01_RobotLab_SAC_Curriculum/실물_실습안내.md)에 있다.
 
 ## 3. 같은 카메라 설치에서 보정
 
@@ -138,21 +149,16 @@ cd ~/robotlab-field/vision
 IFS= read -r -p '이 Jetson의 YOLO 가상환경 폴더 절대 경로: ' vision_env
 test -f "$vision_env/bin/activate" && source "$vision_env/bin/activate"
 source install/setup.bash
-ros2 launch cube_vision cube_vision.launch.py python_executable:="$(command -v python3)" config_path:="$PWD/week07_vision_control/config/vision.yaml" model_path:="$PWD/week07_vision_control/models/vision_pose_best.pt" cube_config_path:="$PWD/cube_vision/config/cube_pose.yaml" calibration_path:="$PWD/cube_vision/config/top_camera_calibration.yaml"
+ros2 launch cube_vision cube_vision.launch.py python_executable:="$(command -v python3)" config_path:="$PWD/yolo_vision/config/vision.yaml" model_path:="$PWD/yolo_vision/models/vision_pose_best.pt" cube_config_path:="$PWD/cube_vision/config/cube_pose.yaml" calibration_path:="$PWD/cube_vision/config/top_camera_calibration.yaml"
 ```
 
 ## 5. 터미널 B · 부하를 읽는 팔 드라이버 켜기
 
-기존 week6 arm_driver가 같은 직렬 포트를 사용 중이면 먼저 종료한다. 이 터미널에서 `ros2 pkg prefix week06_ee_control`을 실행한다. 패키지 경로가 출력되면 아래 확인 블록을 건너뛰고 드라이버를 실행한다. `Package not found`이면 6주차 팔 드라이버를 빌드한 워크스페이스의 환경을 적용한다. 7주차 실습 자료의 예시는 `~/week6/install/setup.bash`이며 실제 설치 위치는 장비마다 다를 수 있다.
+다른 팔 드라이버(수업 6주차 `arm_driver` 등)가 같은 직렬 포트를 사용 중이면 먼저 종료한다. 2-3절에서 빌드한 `so101_driver` 환경을 적용한 뒤 부하를 함께 읽는 드라이버를 실행한다.
 
 ```bash
-find "$HOME" -path '*/install/setup.bash' -print
-IFS= read -r -p '6주차 팔 드라이버 워크스페이스의 setup.bash 절대 경로: ' arm_setup
-test -f "$arm_setup" && source "$arm_setup"
-ros2 pkg prefix week06_ee_control             # 설치 경로가 출력된 뒤 아래로 진행
-```
-
-```bash
+source ~/robotlab-field/driver/install/setup.bash
+ros2 pkg prefix so101_driver                      # 설치 경로가 출력된 뒤 아래로 진행
 cd ~/robotlab-field/01
 source ~/robotlab-field/policy-env/bin/activate
 python -m pick_place.arm_driver_load              # 관절각과 그리퍼 부하 발행
@@ -163,7 +169,7 @@ python -m pick_place.arm_driver_load              # 관절각과 그리퍼 부�
 ```bash
 ros2 topic echo --once /vision/cube/pose          # frame_id: base_link, XY 단위 m
 ros2 topic echo --once /joint_states              # 이름·위치 6개와 그리퍼 effort
-ros2 topic info -v /joint_targets                 # week6는 sensor_msgs/msg/JointState 구독
+ros2 topic info -v /joint_targets                 # so101_driver는 sensor_msgs/msg/JointState 구독
 ```
 
 큐브를 시작 영역에 둔다. 배포된 `robot_params.yaml`은 측정에 쓴 팔의 값이다. 이번 팔의 관절 순서·영점·회전 방향·그리퍼 부하를 [관절 점검과 준비 자세](Model/01_RobotLab_SAC_Curriculum/실물_실습안내.md) 4~5절로 확인하고, 빈 그리퍼를 연 준비 자세로 둔다.

@@ -19,7 +19,7 @@ from .vision_common import draw_detections, load_config, load_model, predict, sa
 class YoloObjectDetector(Node):
     def __init__(self):
         super().__init__("yolo_object_detector")
-        share = Path(get_package_share_directory("week07_vision_control"))
+        share = Path(get_package_share_directory("yolo_vision"))
         self.declare_parameter("config_path", str(share / "config/vision.yaml"))
         self.declare_parameter("model_path", "")
         self._config = load_config(self.get_parameter("config_path").value, share)

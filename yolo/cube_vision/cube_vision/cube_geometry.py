@@ -1,6 +1,6 @@
-"""week7 YOLO 검출 -> 로봇 base_link 기준 큐브 xy, yaw (ROS import 없음).
+"""yolo_vision YOLO 검출 -> 로봇 base_link 기준 큐브 xy, yaw (ROS import 없음).
 
-week07_vision_control 모델은 큐브를 Box 하나와 Box 중심점으로만 찾는다. 이 모듈은 그 결과에
+yolo_vision 모델은 큐브를 Box 하나와 Box 중심점으로만 찾는다. 이 모듈은 그 결과에
 프로젝트에 필요한 두 가지를 더한다.
 
 xy  : YOLO Box 중심 픽셀 -> homography -> base_link xy (m).
@@ -253,7 +253,7 @@ class CubePose:
 
 def estimate_cube_pose(frame: np.ndarray, detection: dict, calibration: BoardCalibration,
                        settings: CubePoseSettings) -> tuple[Optional[CubePose], str]:
-    """week7 detection (bbox, point) -> (CubePose, "ok") or (None, 이유)."""
+    """yolo_vision detection (bbox, point) -> (CubePose, "ok") or (None, 이유)."""
     center_px = np.asarray(detection["point"], dtype=np.float64)
     xy = calibration.to_board(center_px)[0]
     contour = segment_cube(frame, detection["bbox"], settings)

@@ -16,7 +16,7 @@ from .vision_common import load_config, open_source, sample_frame
 class TopCameraPublisher(Node):
     def __init__(self):
         super().__init__("top_camera_publisher")
-        share = Path(get_package_share_directory("week07_vision_control"))
+        share = Path(get_package_share_directory("yolo_vision"))
         self.declare_parameter("config_path", str(share / "config/vision.yaml"))
         self._config = load_config(self.get_parameter("config_path").value, share)
         self._camera = open_source(self._config)

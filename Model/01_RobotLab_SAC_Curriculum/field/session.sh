@@ -36,7 +36,7 @@ if [[ "${1:-}" != start && -f "$LOG_DIR/resolved.env" ]] && tmux has-session -t 
 fi
 
 if [[ -z "${YOLO_DIR}" ]]; then
-    for d in "$HOME/yolo" "$HOME/week7" "$R05_DIR/../../yolo"; do
+    for d in "$HOME/robotlab-field/vision" "$HOME/yolo" "$R05_DIR/../../yolo"; do
         [[ -d "$d/cube_vision" ]] && YOLO_DIR="$(cd "$d" && pwd)" && break
     done
 fi
@@ -60,10 +60,10 @@ PARAMS="$R05_DIR/robot_params.yaml"
 domain_line() { [[ -n "${ROS_DOMAIN_ID:-}" ]] && echo "export ROS_DOMAIN_ID=$ROS_DOMAIN_ID; " || true; }
 # activate 뒤 bin을 PATH 앞에 직접 넣는다 (venv 폴더를 옮기면 activate의 경로가 틀어지므로)
 ENV05="$(domain_line)source '$ROS_SETUP' && source '$R05_DIR/.venv/bin/activate' && export PATH='$R05_DIR/.venv/bin':\$PATH PYTHONDONTWRITEBYTECODE=1 && cd '$R05_DIR'"
-ENVDRV="$ENV05 && source '$WEEK6_SETUP'"
+ENVDRV="$ENV05 && source '$DRIVER_SETUP'"
 ENVYOLO="$(domain_line)source '$ROS_SETUP' && source '${YOLO_VENV}/bin/activate' && export PATH='${YOLO_VENV}/bin':\$PATH && cd '${YOLO_DIR}' && { [[ -f install/setup.bash ]] && source install/setup.bash || true; }"
 VISION_LAUNCH="ros2 launch cube_vision cube_vision.launch.py python_executable:=\"\$(command -v python3)\""
-VISION_BUILD="colcon build --base-paths week07_vision_control cube_vision --symlink-install --packages-select week07_vision_control cube_vision && source install/setup.bash"
+VISION_BUILD="colcon build --base-paths yolo_vision cube_vision --symlink-install --packages-select yolo_vision cube_vision && source install/setup.bash"
 P05="--ros-args --params-file '$PARAMS'"
 
 die() { echo "오류: $*" >&2; exit 1; }
@@ -77,7 +77,7 @@ mark() { echo "[$(date +%H:%M:%S)] $*" >> "$LOG_DIR/steps.log"; }
 preconditions() {
     command -v tmux >/dev/null || die "tmux가 없다: sudo apt install tmux"
     [[ -f "$ROS_SETUP" ]] || die "ROS_SETUP 없음: $ROS_SETUP (field/site.env)"
-    [[ -f "$WEEK6_SETUP" ]] || die "WEEK6_SETUP 없음: $WEEK6_SETUP (field/site.env)"
+    [[ -f "$DRIVER_SETUP" ]] || die "DRIVER_SETUP 없음: $DRIVER_SETUP (field/site.env)"
     [[ -f "$R05_DIR/.venv/bin/activate" ]] || die "05 venv 없음: $R05_DIR/.venv (실습안내 2.2)"
     [[ -n "${YOLO_DIR}" && -d "$YOLO_DIR/cube_vision" ]] || die "YOLO_DIR를 찾지 못했다 (field/site.env)"
     [[ -n "${YOLO_VENV}" ]] || die "YOLO_VENV를 찾지 못했다 (field/site.env)"
@@ -93,7 +93,7 @@ start)
     stamp="$(date +%Y%m%d_%H%M)"
     mkdir -p "$LOG_ROOT/$stamp"
     ln -sfn "$stamp" "$LOG_DIR"
-    { for v in ROS_SETUP WEEK6_SETUP YOLO_DIR YOLO_VENV POLICY; do printf '%s=%q\n' "$v" "${!v}"; done
+    { for v in ROS_SETUP DRIVER_SETUP YOLO_DIR YOLO_VENV POLICY; do printf '%s=%q\n' "$v" "${!v}"; done
       [[ -n "${ROS_DOMAIN_ID:-}" ]] && printf 'export ROS_DOMAIN_ID=%q\n' "$ROS_DOMAIN_ID"; } > "$LOG_DIR/resolved.env"
     tmux new-session -d -s "$SESSION" -n driver -x 200 -y 50
     for w in vision zero policy bag ops; do tmux new-window -d -t "$SESSION" -n "$w"; done

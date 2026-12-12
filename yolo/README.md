@@ -4,7 +4,7 @@
 
 팔 정책과 카메라를 함께 실행하는 순서는 [ONESHOT](../ONESHOT.md)에 있다. 이 문서는 큐브 검출·좌표 변환과 작업판 보정을 설명한다.
 
-탑 카메라 영상에서 **7주차 YOLO Pose 검출기(`week07_vision_control`)**로 큐브(`cube1`)의 Box를 찾고,
+탑 카메라 영상에서 **7주차 YOLO Pose 검출기(`yolo_vision`)**로 큐브(`cube1`)의 Box를 찾고,
 프로젝트 층(`cube_vision`)이 보정한 homography와 Box 안 색상 분할로 **로봇 base_link 기준 큐브 중심 xy와 yaw**를
 계산한다. 이 출력은 시뮬레이션 perception의 `CubeDetection`(xy, yaw, 촬영 시각)과 같은 의미라서
 01·02 중 선택한 팔 정책의 큐브 관측으로 쓴다. 두 정책 모두 같은 카메라 노드를 사용한다.
@@ -20,28 +20,28 @@
 탑 카메라 ─▶ week07 top_camera_publisher ─▶ /top_cam
                                               │
                 cube_vision cube_pose_detector (week07 YoloObjectDetector를 이어받음, 추론 1번)
-                 ├─ week7 토픽 그대로: /vision/<class>/pixel·detected·confidence·bbox, /vision/debug_image
+                 ├─ yolo_vision 토픽 그대로: /vision/<class>/pixel·detected·confidence·bbox, /vision/debug_image
                  └─ cube1 Box 중심 ─(homography)─▶ xy,  Box 안 HSV 분할 윤곽 ─(homography + minAreaRect)─▶ yaw
                                               ▼
                                        /vision/cube/pose ─▶ 01 또는 02의 pick_place.ros_node
 ```
 
-- **`week07_vision_control/`** — 7주차 수업 코드 그대로 (수정하지 않음). 클래스·카메라·학습·추론 설정
+- **`yolo_vision/`** — 7주차 수업 `week07_vision_control` 코드에서 패키지 이름만 바꿨다 (동작은 같음). 클래스·카메라·학습·추론 설정
   (`config/vision.yaml`)과 학습 모델(`models/vision_pose_best.pt` + `.vision.json`)의 기본 로드 위치가 이 패키지에 있다.
   촬영·학습 도구(`yolo_dataset_tool.py`, `yolo_finetune.py`, `yolo_pose_live.py`)도 이 패키지를 쓴다.
-- **`cube_vision/`** — 프로젝트 층. 모델·클래스 설정을 따로 갖지 않고 week7 검출 결과에 보정과 yaw만 더한다.
+- **`cube_vision/`** — 프로젝트 층. 모델·클래스 설정을 따로 갖지 않고 yolo_vision 검출 결과에 보정과 yaw만 더한다.
 
 ```text
 yolo/                          # ONESHOT이 Jetson의 ~/robotlab-field/vision 으로 복사한다
-├── yolo_dataset_tool.py       # (week7) 촬영·라벨링·train/val 분할
-├── yolo_finetune.py           # (week7) Jetson GPU 파인튜닝
-├── yolo_pose_live.py          # (week7) 실시간 픽셀 검출 확인 (ROS 없이)
+├── yolo_dataset_tool.py       # (수업 7주차) 촬영·라벨링·train/val 분할
+├── yolo_finetune.py           # (수업 7주차) Jetson GPU 파인튜닝
+├── yolo_pose_live.py          # (수업 7주차) 실시간 픽셀 검출 확인 (ROS 없이)
 ├── cube_calibrate.py          # 픽셀 -> base_link 보정, --check로 xy·yaw 실시간 확인 (ROS 없이)
 ├── yolo11n-pose.pt            # 사전학습 가중치
-├── week07_vision_control/     # ROS 2 패키지 (7주차 원본)
+├── yolo_vision/               # ROS 2 패키지 (7주차 week07_vision_control, 이름만 바꿈)
 │   ├── config/vision.yaml     # 클래스(cube1, cube2, tip)·카메라·학습·추론
 │   ├── models/vision_pose_best.pt (+ .vision.json)
-│   └── week07_vision_control/ # vision_common, top_camera_publisher, yolo_object_detector
+│   └── yolo_vision/           # vision_common, top_camera_publisher, yolo_object_detector
 ├── cube_vision/               # ROS 2 패키지 (프로젝트 층)
 │   ├── config/cube_pose.yaml  # 대상 클래스, 큐브 크기, HSV 범위, 보정 위치
 │   ├── cube_vision/
@@ -54,10 +54,10 @@ yolo/                          # ONESHOT이 Jetson의 ~/robotlab-field/vision �
 
 ## xy와 yaw를 구하는 방법
 
-- **xy**: week7 모델이 주는 `cube1` Box 중심 픽셀을 homography로 base_link에 옮긴다. 비스듬히 보이면 옆면까지
+- **xy**: yolo_vision 모델이 주는 `cube1` Box 중심 픽셀을 homography로 base_link에 옮긴다. 비스듬히 보이면 옆면까지
   Box에 들어가 Box 중심이 큐브 중심에서 조금 밀리는데, 보정도 같은 검출기로 하므로(아래 3단계) 이 밀림이
   보정에 함께 들어간다.
-- **yaw**: week7 모델은 큐브당 점이 Box 중심 하나뿐이라 방향을 모른다. 그래서 Box 안에서 HSV 색상으로
+- **yaw**: yolo_vision 모델은 큐브당 점이 Box 중심 하나뿐이라 방향을 모른다. 그래서 Box 안에서 HSV 색상으로
   큐브 영역을 분할하고, 윤곽을 base_link 평면으로 옮겨 최소 외접 사각형의 변 방향을 yaw로 쓴다
   (90도 대칭이므로 [-45°, 45°)). 옆면이 보이는 이미지 가장자리에서는 사각형이 한쪽으로 늘어나 오차가
   커질 수 있으니 4단계에서 꼭 실측한다.
@@ -71,7 +71,7 @@ yolo/                          # ONESHOT이 Jetson의 ~/robotlab-field/vision �
 cd ~/robotlab-field/vision
 IFS= read -r -p '수업용 YOLO 가상환경의 절대 경로: ' vision_env
 source "$vision_env/bin/activate"
-ls -lh week07_vision_control/models/vision_pose_best.{pt,vision.json}
+ls -lh yolo_vision/models/vision_pose_best.{pt,vision.json}
 ```
 
 ### 1~2. 현장 사진으로 새 모델을 학습할 때
@@ -80,10 +80,10 @@ ls -lh week07_vision_control/models/vision_pose_best.{pt,vision.json}
 
 ```bash
 backup=$(mktemp -d "$HOME/vision-model-XXXXXXXX")
-cp week07_vision_control/models/vision_pose_best.{pt,vision.json} "$backup/"
+cp yolo_vision/models/vision_pose_best.{pt,vision.json} "$backup/"
 python3 yolo_dataset_tool.py                 # 촬영하고 클래스별 상자와 점 라벨 저장
 python3 yolo_dataset_tool.py --prepare-only  # 현재 장치에서 읽을 train/val 경로 구성
-python3 yolo_finetune.py --name week7_pose   # 학습 종료 시 best.pt와 클래스 정보를 배포 위치에 설치
+python3 yolo_finetune.py --name cube_pose     # 학습 종료 시 best.pt와 클래스 정보를 배포 위치에 설치
 ```
 
 마지막 출력의 `Best checkpoint`는 학습 실행 폴더의 파일이고 `Installed model`은 카메라가 읽을 파일이다. 클래스 이름·순서와 점 기준을 바꾸면 데이터 라벨과 모델을 함께 갱신한다. 사용하려는 클래스가 `cube_vision/config/cube_pose.yaml`의 `target_class`와 일치하는지도 확인한다. [7주차 라벨링 키와 학습 옵션](docs/week7_practice.md)
@@ -129,20 +129,20 @@ python3 cube_calibrate.py --check
 ### 5. ROS 2
 
 ```bash
-colcon build --base-paths week07_vision_control cube_vision --symlink-install \
-    --packages-select week07_vision_control cube_vision
+colcon build --base-paths yolo_vision cube_vision --symlink-install \
+    --packages-select yolo_vision cube_vision
 source install/setup.bash
 ros2 launch cube_vision cube_vision.launch.py python_executable:="$(command -v python3)"
 ```
 
-launch는 week7의 `top_camera_publisher`와 `cube_pose_detector`를 띄운다. week7의 `yolo_object_detector`를
+launch는 yolo_vision의 `top_camera_publisher`와 `cube_pose_detector`를 띄운다. yolo_vision의 `yolo_object_detector`를
 따로 띄우지 않는다 (`cube_pose_detector`가 같은 토픽을 내므로 함께 띄우면 추론이 두 번 돈다).
 
 | 토픽 | 형식 | 내용 |
 |---|---|---|
 | `/vision/cube/pose` | PoseStamped (`base_link`) | `cube1` 중심 x, y (m), yaw (z축 회전, [-45°, 45°)). z는 측정값이 아니라 0. header.stamp = 촬영 시각 |
-| `/vision/<class>/pixel`, `detected`, `confidence`, `bbox` | | week7과 같음 (cube1, cube2, tip) |
-| `/vision/debug_image` | Image | week7 표시 + 분할 윤곽, pose 또는 pose를 못 낸 이유 |
+| `/vision/<class>/pixel`, `detected`, `confidence`, `bbox` | | yolo_vision과 같음 (cube1, cube2, tip) |
+| `/vision/debug_image` | Image | yolo_vision 표시 + 분할 윤곽, pose 또는 pose를 못 낸 이유 |
 
 launch 인자: `config_path`, `model_path` (기본 week07 share), `cube_config_path`, `calibration_path` (기본 cube_vision share).
 위 기본 launch는 설치된 share 경로의 파일을 읽으므로 파일을 바꾸면 다시 빌드하고 노드를 재시작한다. ONESHOT 4절처럼 네 경로를 직접 지정했다면 수정된 파일 경로를 확인하고 카메라 노드를 재시작한다.
