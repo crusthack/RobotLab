@@ -97,12 +97,19 @@ def main(argv: Optional[list[str]] = None) -> None:
             p("max_joint_age_s", 0.15)
             p("max_start_detection_age_s", 0.5)
             p("camera_timeout_s", 5.0)
+            p("sag_comp_gain", 0.0)                        # 처짐 보정 적분 비율 (0 = 끔, 시뮬레이션과 같음)
+            p("sag_comp_max_rad", 0.0)                     # 처짐 보정 상한 (관절당 rad)
             g = lambda name: self.get_parameter(name).value      # noqa: E731
 
             policy = str(g("policy"))
             if not policy:
                 raise SystemExit("policy 파라미터가 필요하다: --ros-args -p policy:=outputs/<run>/policy_best.zip")
-            self.runtime = PolicyRuntime(policy, str(g("config")) or None)
+            self.runtime = PolicyRuntime(policy, str(g("config")) or None,
+                                         sag_comp_gain=float(g("sag_comp_gain")),
+                                         sag_comp_max_rad=float(g("sag_comp_max_rad")))
+            cc = self.runtime.controller.cfg
+            self.get_logger().info(f"처짐 보정: gain={cc.sag_comp_gain:.2f}, 상한 {math.degrees(cc.sag_comp_max_rad):.1f}°"
+                                   + ("" if cc.sag_comp_gain > 0 else " (꺼짐)"))
             self.dry_run = bool(g("dry_run"))
             self.joint_names = [str(n) for n in g("joint_names")]
             self.signs = np.asarray(g("joint_signs"), dtype=np.float64)

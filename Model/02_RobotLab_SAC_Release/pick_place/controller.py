@@ -53,6 +53,13 @@ class ControlConfig:
     grasp_confirm_steps: int
     grasp_release_force: float
     roll_tracking: bool = True
+    # 처짐 보정 (실물용, 0이면 끔 = 시뮬레이션·학습과 같음).
+    # 실물 서보는 중력·데드밴드 때문에 목표에 1~3° 못 미친 채 멈춘다. 정책은 측정 위치 + 몇 mm를
+    # 목표로 주므로 이 오차보다 작은 이동은 일어나지 않는다. 관절(pan·lift·elbow·wrist_flex)마다
+    # (직전 IK 목표 - 측정값)을 sag_comp_gain 비율로 적분해 다음 명령에 더한다.
+    # 적분값은 ±sag_comp_max_rad로 자른다 (바닥·큐브에 막혔을 때 미는 힘의 상한).
+    sag_comp_gain: float = 0.0
+    sag_comp_max_rad: float = 0.0
 
     @classmethod
     def from_config(cls, task: dict) -> "ControlConfig":
@@ -75,6 +82,8 @@ class ControlConfig:
             grasp_confirm_steps=int(gripper["grasp_confirm_steps"]),
             grasp_release_force=float(gripper["grasp_release_force"]),
             roll_tracking=bool(control.get("roll_tracking", True)),
+            sag_comp_gain=float(control.get("sag_comp_gain", 0.0)),
+            sag_comp_max_rad=float(control.get("sag_comp_max_rad", 0.0)),
         )
 
 
@@ -84,6 +93,7 @@ class ControlInfo:
     ik_error: float = 0.0
     ik_rejected: bool = False
     gripper_close_command: bool = False
+    joint_bias: np.ndarray = field(default_factory=lambda: np.zeros(4))   # 처짐 보정값 (IK 관절 순서, rad)
 
 
 class ArmController:
@@ -102,6 +112,8 @@ class ArmController:
         self.close_command = False
         self._grasp_steps = 0
         self._grasped = False
+        self._joint_bias = np.zeros(len(IK_JOINTS))
+        self._last_ik_target: np.ndarray | None = None
         self._closing_sign = float(np.sign(config.gripper_closed_rad - config.gripper_open_rad))
 
     # ------------------------------------------------------------- geometry
@@ -182,6 +194,8 @@ class ArmController:
         self.close_command = False
         self._grasp_steps = 0
         self._grasped = False
+        self._joint_bias[:] = 0.0
+        self._last_ik_target = None
 
     def apply(self, action: np.ndarray, cube_yaw: float) -> ControlInfo:
         """Write actuator targets into scene.data.ctrl for one control step."""
@@ -207,6 +221,9 @@ class ArmController:
         target = np.clip(current + action[:3] * cfg.action_scale_m, cfg.workspace_low, cfg.workspace_high)
         info.target_xyz = target
         joints_now = s.data.qpos[self._ik_qpos].copy()
+        if cfg.sag_comp_gain > 0.0 and self._last_ik_target is not None:
+            self._joint_bias = np.clip(self._joint_bias + cfg.sag_comp_gain * (self._last_ik_target - joints_now),
+                                       -cfg.sag_comp_max_rad, cfg.sag_comp_max_rad)
         accepted = joints_now
         info.ik_rejected, info.ik_error = True, float("inf")
         for scale in (1.0, 0.5, 0.25, 0.125):
@@ -218,7 +235,13 @@ class ArmController:
                 info.ik_rejected, info.ik_error = False, error
                 break
 
-        s.data.ctrl[s.actuator_ids[list(IK_JOINTS)]] = accepted
+        if cfg.sag_comp_gain > 0.0:
+            self._last_ik_target = accepted.copy()
+            info.joint_bias = self._joint_bias.copy()
+            command = np.clip(accepted + self._joint_bias, self._ik_range[:, 0], self._ik_range[:, 1])
+        else:
+            command = accepted
+        s.data.ctrl[s.actuator_ids[list(IK_JOINTS)]] = command
         s.data.ctrl[s.actuator_ids[WRIST_ROLL]] = self.roll_target
         s.data.ctrl[s.actuator_ids[GRIPPER]] = self.gripper_ctrl
         return info
