@@ -1,8 +1,9 @@
 """ROS 2 sim bridge: MuJoCo plays the real arm and top camera, for testing ros_node.py without hardware.
 
-    .venv/bin/python -m pick_place.ros_sim_bridge --ros-args -p seed:=0
-    .venv/bin/python -m pick_place.ros_node --ros-args -p policy:=<student>.zip -p dry_run:=false
-    ros2 topic pub --once /policy_runner/enable std_msgs/msg/Bool "{data: true}"
+실물 드라이버를 종료하고 Model/01_RobotLab_SAC_Curriculum/실물_운용_가이드.md 2.4절의 격리된 A~C 창을 쓴다.
+    source ~/RobotLab/field_setup.bash 01 &&
+    export ROS_DOMAIN_ID=77 ROS_LOCALHOST_ONLY=1 &&
+    python -m pick_place.ros_sim_bridge --ros-args -p seed:=0
 
 실물과 같은 토픽을 쓴다.
     발행  /joint_states (sensor_msgs/JointState, effort = 서보 actuator 힘)
@@ -67,7 +68,7 @@ def main(argv: Optional[list[str]] = None) -> None:
             s.data.ctrl[s.actuator_ids] = self.targets
             self.done = False
             self.seed = seed
-            self.joint_pub = self.create_publisher(JointState, "/joint_states", 10)   # 수업 드라이버처럼 reliable
+            self.joint_pub = self.create_publisher(JointState, "/joint_states", 10)   # 기본 드라이버처럼 reliable
             self.cube_pub = self.create_publisher(PoseStamped, "/vision/cube/pose", 10)
             self.result_pub = self.create_publisher(String, "/sim/result", 10)
             self.create_subscription(JointState, "/joint_targets", self._on_targets, 10)

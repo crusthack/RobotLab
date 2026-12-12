@@ -1,6 +1,6 @@
 # 02 · SAC Release
 
-**실습은 [ONESHOT](../../ONESHOT.md)에서 02를 선택한다.** 기본 가중치는 `candidates/z12/policies/policy_z12_router90.zip`이다. ONESHOT은 Jetson의 별도 02 폴더에 패키지와 12 mm용 설정·작업판·가중치를 함께 복사한다.
+**실물 실행은 [ONESHOT](../../ONESHOT.md)에서 02를 선택한다.** 기본 가중치는 `candidates/z12/policies/policy_z12_router90.zip`이다. ONESHOT은 Jetson의 `~/RobotLab/outputs/02`에 패키지와 12 mm용 설정·작업판·가중치를 함께 복사한다.
 
 | 용도 | 정책 | 고정 복합 320회 |
 |---|---|---:|
@@ -11,14 +11,14 @@
 
 ## 추가 참고 · 현장 센서 연결
 
-아래 내용은 ONESHOT 복사 후 만들어진 Jetson 폴더에서 드라이버를 직접 연동하거나 보정 오차를 진단할 때 사용한다.
+아래 내용은 ONESHOT 2-4절에서 만들어진 Jetson 폴더에서 드라이버를 직접 연동하거나 보정 오차를 진단할 때 사용한다.
 
 ### 작업판 표시점으로 남은 XY·yaw 보정 오차 줄이기
 
 기본 카메라 보정을 마친 후 작업판 여러 위치에서 비슷한 방향의 평행 이동·회전 오차가 남을 때 쓰는 선택 단계다. 렌즈 왜곡, 잘못된 축 방향이나 크게 틀어진 원근 보정은 먼저 카메라 보정 단계에서 확인한다.
 
 1. 시작 영역과 목표 쪽을 포함해 넓게 분포한 표시점 여섯 곳의 실제 중심 XY(m)를 측정한다. 모터를 끈 상태에서 각 표시점의 카메라 검출 중심을 읽는다. 큐브 검출기를 사용한다면 큐브 중심을 표시점에 맞춰 놓고 같은 색상·조명에서 반복 측정한 평균 XY를 쓴다.
-2. 모델 폴더에서 `nano board_landmarks.csv`로 파일을 만들고 첫 줄을 아래와 같이 입력한다. 이후 한 줄에 표시점 한 곳을 기록한다. `seen`은 기존 보정 이후 ROS가 보고한 좌표, `base`는 작업판에서 독립적으로 실측한 좌표다. 네 곳은 `fit`, 별도 두 곳은 `check`로 표시한다. 기준점들이 한 줄에 몰리지 않게 한다.
+2. `~/RobotLab/outputs/02`에서 `nano board_landmarks.csv`로 파일을 만들고 첫 줄을 아래와 같이 입력한다. 이후 한 줄에 표시점 한 곳을 기록한다. `seen`은 기존 보정 이후 ROS가 보고한 좌표, `base`는 작업판에서 독립적으로 실측한 좌표다. 네 곳은 `fit`, 별도 두 곳은 `check`로 표시한다. 기준점들이 한 줄에 몰리지 않게 한다.
 
 ```text
 split,seen_x_m,seen_y_m,base_x_m,base_y_m
@@ -27,20 +27,22 @@ split,seen_x_m,seen_y_m,base_x_m,base_y_m
 3. 12 mm 설정을 적용한 모델 폴더에서 정책 가상환경을 활성화한다. 아래 명령은 방금 작성한 `board_landmarks.csv`가 있는 위치에서 실행한다. `check_before_rmse_mm`와 `check_after_rmse_mm`, 최대 오차를 비교해 별도로 둔 점에서도 오차가 줄었는지 확인한다. 회전·이동 보정으로 개선되지 않으면 표시점 대응과 기본 카메라 보정을 재확인한다.
 
 ```bash
-mkdir -p outputs
-cal_dir=$(mktemp -d "$PWD/outputs/board_calibration_XXXXXXXX")
+source ~/RobotLab/field_setup.bash 02 &&
+mkdir -p outputs &&
+cal_dir=$(mktemp -d "$PWD/outputs/board_calibration_XXXXXXXX") &&
 python -m pick_place.planar_calibration --landmarks board_landmarks.csv --out "$cal_dir/correction.json"  # 작업판 표시점으로 평면 회전·이동 추정 및 검사용 점의 오차 출력
-python -m pick_place.check_field_replay --policy policies/policy_z12_router90.zip --calibrated-inputs  # 시뮬레이터에서 보정값을 거친 실습용 입력과 기준 행동 비교
+python -m pick_place.check_field_replay --policy policies/policy_z12_router90.zip --calibrated-inputs  # 시뮬레이터에서 보정값을 거친 실측 입력과 기준 행동 비교
 ```
 
 표시점 관측에 축별 표준편차 1 mm인 잡음을 넣은 시뮬레이션에서는 같은 보정 오차 배치에서 네 점을 사용한 후 310/320이 성공했다. 보정 전은 240/320이었다. 실제 장비에서는 검사용 점에서 직접 측정한 오차를 기준으로 판단한다.
 
 `realpath "$cal_dir/correction.json"`으로 결과 파일의 절대 경로를 확인한다. 첫 명령의 오차 지표는 현장 표시점에 대한 결과이고, 두 번째 재생 검사는 코드가 생성한 보정 입력으로 정책의 동작을 확인하는 별도 시뮬레이션이다.
 
-4. 검사용 표시점에서 오차 감소를 확인한 뒤, 실습 드라이버를 시작할 터미널에서 아래 한 줄을 실행한다. WSL에서 만든 파일을 Jetson에서 사용한다면 먼저 그 파일을 Jetson에 복사한다. 다음 절의 Python 예제가 환경 변수로 지정한 파일을 읽는다. ROS 발행기에서 이미 같은 보정을 적용한다면 환경 변수를 비워 두어 변환이 한 번만 적용되게 한다. 카메라나 작업판을 옮겼다면 표시점을 다시 측정한다.
+4. 검사용 표시점에서 오차 감소를 확인한 뒤, 아래 사용자 정의 Python 예제를 실행할 터미널에 보정 경로를 지정한다. ONESHOT의 기본 ROS 노드에는 이 변수가 자동 적용되지 않는다. WSL에서 만든 파일을 Jetson에서 사용한다면 먼저 그 파일을 Jetson에 복사한다. 다음 절의 Python 예제가 환경 변수로 지정한 파일을 읽는다. ROS 발행기에서 이미 같은 보정을 적용한다면 환경 변수를 비워 두어 변환이 한 번만 적용되게 한다. 카메라나 작업판을 옮겼다면 표시점을 다시 측정한다.
 
 ```bash
-IFS= read -r -p '드라이버가 실행되는 장비에서 correction.json의 절대 경로: ' correction
+source ~/RobotLab/field_setup.bash 02 &&
+IFS= read -r -p '드라이버가 실행되는 장비에서 correction.json의 절대 경로: ' correction &&
 test -f "$correction" && export ROBOTLAB_BOARD_CALIBRATION="$correction"
 ```
 
@@ -84,6 +86,6 @@ def next_action(field, now_s, new_pose, joints, grasp_xyz, opening, held, applie
     )
 ```
 
-`next_action`은 네 개의 수를 반환한다. 앞 세 값은 손끝 XYZ의 한 주기 이동 한도(8, 8, 6 mm)에 대한 비율이고 네 번째 값이 양수이면 그리퍼를 닫는다. 실습 드라이버에서 관절 영점·방향과 서보 부하의 기준을 확인하고, 모터를 끈 상태에서 입력과 출력부터 기록한다. 모터 구동·비상 정지·통신 끊김 처리는 현장 드라이버가 담당한다.
+`next_action`은 네 개의 수를 반환한다. 앞 세 값은 손끝 XYZ의 한 주기 이동 한도(8, 8, 6 mm)에 대한 비율이고 네 번째 값이 양수이면 그리퍼를 닫는다. 팔 드라이버에서 관절 영점·방향과 서보 부하의 기준을 확인하고, 모터를 끈 상태에서 입력과 출력부터 기록한다. 모터 구동·비상 정지·통신 끊김 처리는 현장 드라이버가 담당한다.
 
 이전 0 mm 배포 정책 영상 경로는 `Doc/02_RobotLab_SAC_Release/validation_1800/recording/simulation.mp4`이다.

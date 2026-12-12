@@ -1,6 +1,6 @@
 """Curriculum start states (training only) and the stage scheduler.
 
-과제의 끝에 가까운 상태부터 연습한다 (reverse curriculum):
+목표에 가까운 상태부터 연습한다 (reverse curriculum):
 
     release 큐브를 쥔 채 목표 안 작업면 바로 위 -> 열고 물러나기·2초 유지
     place  큐브를 쥔 채 목표 위            -> 내리기·놓기·2초 유지

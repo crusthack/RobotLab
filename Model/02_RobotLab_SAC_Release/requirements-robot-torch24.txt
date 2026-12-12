@@ -1,5 +1,5 @@
-# 방법 B (실물_실습안내.md 2.2): Jetson에 이미 있는 NVIDIA torch 2.4를 그대로 쓴다. torch는 설치하지 않고
-# 제약 파일(torch-constraint.txt)로 고정한다. stable-baselines3 2.7.1은 torch 2.3 이상에서 동작하고, 2.9.2로 저장한 05 정책을 불러온다.
+# 방법 B (실물_운용_가이드.md 2.2): Jetson에 이미 있는 NVIDIA torch 2.4를 그대로 쓴다. torch는 설치하지 않고
+# 제약 파일(torch-constraint.txt)로 고정한다. stable-baselines3 2.7.1은 torch 2.3 이상에서 동작하고, 2.9.2로 저장한 배포 정책을 불러온다.
 # numpy는 1.26.4로 맞춘다: 증류 학생 파일(distill_s13_h4_long 등)은 numpy 1.21에서 불러오지 못한다.
 numpy==1.26.4
 gymnasium==1.2.3

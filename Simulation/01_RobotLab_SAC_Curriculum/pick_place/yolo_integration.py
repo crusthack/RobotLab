@@ -1,22 +1,22 @@
-"""YOLO + ROS 2 + 05 SAC integration test (software in the loop, no hardware).
+"""YOLO + ROS 2 + SAC integration test (software in the loop, no hardware).
 
 실물 경로의 노드를 그대로 연결하고, 로봇 팔과 탑 카메라만 MuJoCo로 바꾼다.
 
     ros_sim_bridge (cube_source:=image)  ── /top_cam (렌더링 영상) ──▶  yolo/cube_vision cube_pose_detector
-          ▲  /joint_states, /sim/cube_truth, /sim/result                   (week7 YOLO + homography + HSV yaw, 실물과 같은 코드)
+          ▲  /joint_states, /sim/cube_truth, /sim/result                   (YOLO Pose + homography + HSV yaw, 실물과 같은 코드)
           │                                                                         │ /vision/cube/pose
-          └──── /joint_targets ◀── pick_place.ros_node (05 학생 SAC 정책) ◀──────────┘
+          └──── /joint_targets ◀── pick_place.ros_node (학생 SAC 정책) ◀──────────┘
 
-- cube_pose_detector는 YOLO가 설치된 Python(기본 ~/robotlab-field/venv, GPU)으로, 나머지는 이 venv로 실행한다.
+- cube_pose_detector는 YOLO가 설치된 Python(기본 ~/RobotLab/.venv, GPU)으로, 나머지는 이 venv로 실행한다.
 - 보정 파일은 시뮬레이션 카메라용으로 새로 만든다 (pick_place.sim_camera). 실물 보정 파일은 건드리지 않는다.
 - 시드마다 브리지를 새로 띄우고, 그 시드의 큐브에 대한 YOLO pose가 들어오면 /policy_runner/enable을 보낸다.
 - 판정은 브리지(시뮬레이션 judge)의 /sim/result를 쓴다. YOLO 검출률, 놓인 큐브의 위치·yaw 오차, 검출 지연도 기록한다.
 - --cube-source pose는 YOLO 없이 기존 시뮬레이션 검출기로 같은 시험을 돌린다 (비교 기준).
 
-    source ~/ros2_base/install/setup.bash
-    .venv/bin/python -m pick_place.yolo_integration --seeds 0-9
-    .venv/bin/python -m pick_place.yolo_integration --seeds 0-9 --cube-source pose     # YOLO 없이 비교
-    .venv/bin/python -m pick_place.yolo_integration --seeds 0-9 --confidence 0.25      # 시뮬레이션 영상용 YOLO 임계값
+    source ~/RobotLab/field_setup.bash 01
+    python -m pick_place.yolo_integration --ros-setup "$ROS_SETUP" --seeds 0-9
+    python -m pick_place.yolo_integration --ros-setup "$ROS_SETUP" --seeds 0-9 --cube-source pose     # YOLO 없이 비교
+    python -m pick_place.yolo_integration --ros-setup "$ROS_SETUP" --seeds 0-9 --confidence 0.25      # 시뮬레이션 영상용 YOLO 임계값
 
 결과: outputs/yolo_integration/<시각>_<cube_source>/results.json, results.csv, logs/, debug/ (YOLO 표시 영상).
 """
@@ -157,7 +157,7 @@ class Children:
 
 
 def write_vision_config(source: Path, target: Path, confidence: Optional[float], device: Optional[str]) -> Path:
-    """Copy of week07 vision.yaml with inference overrides (classes and image size unchanged = same model contract)."""
+    """Copy of yolo_vision/config/vision.yaml with inference overrides (classes and image size unchanged = same model contract)."""
     import yaml
 
     data = yaml.safe_load(source.read_text(encoding="utf-8"))
@@ -188,14 +188,14 @@ def main(argv: Optional[list[str]] = None) -> int:
     parser.add_argument("--cube-source", choices=("image", "pose"), default="image",
                         help="image = rendered /top_cam -> YOLO cube_vision (default); pose = sim detector, no YOLO")
     parser.add_argument("--confidence", type=float, default=None,
-                        help="override week07 inference.confidence for this run (default: vision.yaml value)")
-    parser.add_argument("--device", default=None, help="override week07 inference.device (e.g. cpu)")
+                        help="override vision.yaml inference.confidence for this run (default: vision.yaml value)")
+    parser.add_argument("--device", default=None, help="override vision.yaml inference.device (e.g. cpu)")
     parser.add_argument("--appearance", choices=("lab", "sim"), default="lab",
                         help="rendered colors: lab = white robot / real cube green (YOLO was trained on real photos)")
-    parser.add_argument("--vision-python", type=Path, default=Path.home() / "robotlab-field/venv/bin/python3",
+    parser.add_argument("--vision-python", type=Path, default=REPO / ".venv/bin/python3",
                         help="Python with ultralytics + rclpy + cv_bridge for cube_pose_detector")
     parser.add_argument("--yolo-dir", type=Path, default=DEFAULT_YOLO_DIR, help="yolo/ folder with install/ built")
-    parser.add_argument("--ros-setup", type=Path, default=Path.home() / "ros2_base/install/setup.bash")
+    parser.add_argument("--ros-setup", type=Path, default=Path(os.environ.get("ROS_SETUP", Path.home() / "ros2_base/install/setup.bash")))
     parser.add_argument("--domain-id", type=int, default=77, help="ROS_DOMAIN_ID, kept apart from the real robot")
     parser.add_argument("--detector-timeout", type=float, default=60.0,
                         help="seconds to wait for the first YOLO pose of a seed (first seed includes model load)")
@@ -300,7 +300,7 @@ def main(argv: Optional[list[str]] = None) -> int:
     try:
         if image_mode:
             ros_cmd = (f"source {shlex.quote(str(args.ros_setup))} && "
-                       f"source {shlex.quote(str(yolo_dir / 'install/setup.bash'))} && "
+                       f"source {shlex.quote(str(yolo_dir / 'install/local_setup.bash'))} && "
                        f"exec {shlex.quote(str(args.vision_python))} -m cube_vision.cube_pose_detector --ros-args "
                        f"-r __node:=cube_pose_detector "
                        f"-p config_path:={shlex.quote(str(vision_config))} "

@@ -1,4 +1,4 @@
-"""Gymnasium environment: single-cube pick-and-place (Advanced Task).
+"""Gymnasium environment: single-cube pick-and-place.
 
     reset(seed)  -> 큐브를 X [0.270, 0.330], Y [-0.060, 0.060], yaw [-pi, pi]에 배치 (공식 시작 조건)
                     학습 중에는 set_curriculum()으로 정한 비율에 따라 커리큘럼 시작 상태를 쓸 수 있다.

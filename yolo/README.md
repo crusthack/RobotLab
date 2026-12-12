@@ -1,44 +1,44 @@
 # yolo — 탑 카메라 큐브 인식 (실물)
 
-[수업 제공 코드와 달라진 점 · 직접 구현 순서](수업코드_비교와_구현.md)
+[구현 가이드 · 구성 요소와 처리 순서](구현_가이드.md)
 
 팔 정책과 카메라를 함께 실행하는 순서는 [ONESHOT](../ONESHOT.md)에 있다. 이 문서는 큐브 검출·좌표 변환과 작업판 보정을 설명한다.
 
-탑 카메라 영상에서 **7주차 YOLO Pose 검출기(`yolo_vision`)**로 큐브(`cube1`)의 Box를 찾고,
+탑 카메라 영상에서 **YOLO Pose 검출기(`yolo_vision`)**로 큐브(`cube1`)의 Box를 찾고,
 프로젝트 층(`cube_vision`)이 보정한 homography와 Box 안 색상 분할로 **로봇 base_link 기준 큐브 중심 xy와 yaw**를
 계산한다. 이 출력은 시뮬레이션 perception의 `CubeDetection`(xy, yaw, 촬영 시각)과 같은 의미라서
 01·02 중 선택한 팔 정책의 큐브 관측으로 쓴다. 두 정책 모두 같은 카메라 노드를 사용한다.
 
-수업 문서는 [수업](docs/week7_lecture.md) · [실습](docs/week7_practice.md)에 있다
-(Jetson 환경 설치 절차는 실습 문서 1절을 그대로 따른다).
+[비전 원리](docs/vision_concepts.md)와 [설치·촬영·학습 가이드](docs/vision_training.md)를 참고한다. Jetson 설치는 학습 가이드 1절부터 시작한다.
 
 [큐브 박스·집게 오탐 개선 실험안](docs/라벨_개선_실험안.md)에는 촬영·라벨 기준과 팔 전체 클래스를 추가하는 비교 방법을 정리했다.
 
 ## 구조
 
 ```text
-탑 카메라 ─▶ week07 top_camera_publisher ─▶ /top_cam
+탑 카메라 ─▶ yolo_vision top_camera_publisher ─▶ /top_cam
                                               │
-                cube_vision cube_pose_detector (week07 YoloObjectDetector를 이어받음, 추론 1번)
+                cube_vision cube_pose_detector (yolo_vision YoloObjectDetector를 이어받음, 추론 1번)
                  ├─ yolo_vision 토픽 그대로: /vision/<class>/pixel·detected·confidence·bbox, /vision/debug_image
                  └─ cube1 Box 중심 ─(homography)─▶ xy,  Box 안 HSV 분할 윤곽 ─(homography + minAreaRect)─▶ yaw
                                               ▼
                                        /vision/cube/pose ─▶ 01 또는 02의 pick_place.ros_node
 ```
 
-- **`yolo_vision/`** — 7주차 수업 `week07_vision_control` 코드에서 패키지 이름만 바꿨다 (동작은 같음). 클래스·카메라·학습·추론 설정
+- **`yolo_vision/`** — 클래스·카메라·학습·추론 설정
   (`config/vision.yaml`)과 학습 모델(`models/vision_pose_best.pt` + `.vision.json`)의 기본 로드 위치가 이 패키지에 있다.
   촬영·학습 도구(`yolo_dataset_tool.py`, `yolo_finetune.py`, `yolo_pose_live.py`)도 이 패키지를 쓴다.
 - **`cube_vision/`** — 프로젝트 층. 모델·클래스 설정을 따로 갖지 않고 yolo_vision 검출 결과에 보정과 yaw만 더한다.
 
 ```text
-yolo/                          # ONESHOT이 Jetson의 ~/robotlab-field/vision 으로 복사한다
-├── yolo_dataset_tool.py       # (수업 7주차) 촬영·라벨링·train/val 분할
-├── yolo_finetune.py           # (수업 7주차) Jetson GPU 파인튜닝
-├── yolo_pose_live.py          # (수업 7주차) 실시간 픽셀 검출 확인 (ROS 없이)
+yolo/                          # Jetson의 ~/RobotLab/yolo
+├── datasets/                  # baseline(기본), field_v2(현장), advanced(별도 기준점)
+├── yolo_dataset_tool.py       # 촬영·라벨링·train/val 분할
+├── yolo_finetune.py           # Jetson GPU 파인튜닝
+├── yolo_pose_live.py          # 실시간 픽셀 검출 확인 (ROS 없이)
 ├── cube_calibrate.py          # 픽셀 -> base_link 보정, --check로 xy·yaw 실시간 확인 (ROS 없이)
 ├── yolo11n-pose.pt            # 사전학습 가중치
-├── yolo_vision/               # ROS 2 패키지 (7주차 week07_vision_control, 이름만 바꿈)
+├── yolo_vision/               # 카메라 입력·픽셀 검출 ROS 2 패키지
 │   ├── config/vision.yaml     # 클래스(cube1, cube2, tip)·카메라·학습·추론
 │   ├── models/vision_pose_best.pt (+ .vision.json)
 │   └── yolo_vision/           # vision_common, top_camera_publisher, yolo_object_detector
@@ -49,7 +49,7 @@ yolo/                          # ONESHOT이 Jetson의 ~/robotlab-field/vision �
 │   │   └── cube_pose_detector.py
 │   └── launch/cube_vision.launch.py
 ├── tests/                     # 카메라·ROS 없이 도는 단위 테스트
-└── docs/                      # 7주차 원본 수업·실습 문서
+└── docs/                      # 비전 원리·데이터 수집·학습 안내
 ```
 
 ## xy와 yaw를 구하는 방법
@@ -65,38 +65,59 @@ yolo/                          # ONESHOT이 Jetson의 ~/robotlab-field/vision �
 
 ## 순서
 
-아래 명령은 ONESHOT 1절에서 파일을 복사한 Jetson에서 실행한다. 이번 실습 파일과 가상환경은 각각 다음과 같이 연다.
+[ONESHOT 1~2절](../ONESHOT.md)에서 Jetson의 `~/RobotLab/.venv`와 ROS 패키지를 준비한다. 아래 블록은 새 Bash에서 각각 실행할 수 있다. `yolo`는 보정·학습용이고 `vision`은 빌드된 ROS 패키지까지 불러온다.
 
 ```bash
-cd ~/robotlab-field/vision
-source ~/robotlab-field/venv/bin/activate
+source ~/RobotLab/field_setup.bash yolo &&
 ls -lh yolo_vision/models/vision_pose_best.{pt,vision.json}
 ```
 
-### 1~2. 현장 사진으로 새 모델을 학습할 때
+### 1~2. 선택 사항 · 현장 사진으로 재학습
 
-기본 모델을 시험하려면 3단계 보정으로 이동한다. 새 모델을 만들 때는 기존 두 파일을 보관한다. 1에포크 점검과 본 학습 모두 완료 시 배포 위치에 새 결과를 설치한다.
+**기본 가중치로 실행하려면 3단계로 간다.** 시험 학습도 기존 배포 파일 두 개를 교체하므로 먼저 백업한다.
 
 ```bash
-backup=$(mktemp -d "$HOME/vision-model-XXXXXXXX")
-cp yolo_vision/models/vision_pose_best.{pt,vision.json} "$backup/"
-python3 yolo_dataset_tool.py                 # 촬영하고 클래스별 상자와 점 라벨 저장
-python3 yolo_dataset_tool.py --prepare-only  # 현재 장치에서 읽을 train/val 경로 구성
-python3 yolo_finetune.py --name cube_pose     # 학습 종료 시 best.pt와 클래스 정보를 배포 위치에 설치
+source ~/RobotLab/field_setup.bash yolo &&
+mkdir -p ../outputs &&
+backup=$(mktemp -d ../outputs/vision.XXXXXXXX) &&
+cp yolo_vision/models/vision_pose_best.{pt,vision.json} "$backup/" &&
+echo "$backup"
 ```
 
-마지막 출력의 `Best checkpoint`는 학습 실행 폴더의 파일이고 `Installed model`은 카메라가 읽을 파일이다. 클래스 이름·순서와 점 기준을 바꾸면 데이터 라벨과 모델을 함께 갱신한다. 사용하려는 클래스가 `cube_vision/config/cube_pose.yaml`의 `target_class`와 일치하는지도 확인한다. [7주차 라벨링 키와 학습 옵션](docs/week7_practice.md)
+현재 현장 사진은 `datasets/field_v2`에 있다. 기본 데이터셋 `datasets/baseline`과 구분해 수집과 학습 모두에 경로를 명시한다. 추가로 촬영할 때만 Jetson 화면에서 다음을 실행한다.
+
+```bash
+source ~/RobotLab/field_setup.bash yolo &&
+python yolo_dataset_tool.py --dataset-dir datasets/field_v2
+```
+
+`dataset.yaml`은 해당 파일 위치를 기준으로 `images/train`과 `images/val`을 찾는다. 아래 첫 명령은 원본 사진과 라벨로 분할을 다시 만든다. 분할이 확정된 경우에는 학습 블록만 실행한다. 학습이 끝나면 배포 모델이 변경된다.
+
+```bash
+source ~/RobotLab/field_setup.bash yolo &&
+python yolo_dataset_tool.py --dataset-dir datasets/field_v2 --prepare-only
+```
+
+분할된 `field_v2`로 학습한다.
+
+```bash
+source ~/RobotLab/field_setup.bash yolo &&
+python yolo_finetune.py --data datasets/field_v2/dataset.yaml --name field_pose
+```
+
+마지막 출력의 `Best checkpoint`는 학습 실행 폴더의 파일이고 `Installed model`은 카메라가 읽을 파일이다. 클래스 이름·순서와 점 기준을 바꾸면 데이터 라벨과 모델을 함께 갱신한다. 사용하려는 클래스가 `cube_vision/config/cube_pose.yaml`의 `target_class`와 일치하는지도 확인한다. [라벨링 키와 학습 옵션](docs/vision_training.md)
 
 찍을 장면: 시작 범위 전체(x 270~330 mm, y ±60 mm)와 목표 주변, 여러 yaw, 그리퍼가 내려와 가리는 장면,
 잡은 장면, 빈 작업판. 날짜·조명을 바꿔 여러 번 찍는다.
 
 ### 3. 보정 (카메라를 고정한 뒤 한 번, 카메라를 움직이면 다시)
 
-자로 잴 것은 없다. 보정점은 작업판 체커보드(600×600 mm, 한 칸 60 mm)의 **칸 꼭짓점**이다. 빨간 점이 base_link
+카메라를 사용하는 ROS 노드를 종료하고 Jetson 데스크톱에서 실행한다. 기존 보정을 유지하려면 먼저 4단계로 확인한다. 보정점은 작업판 체커보드(600×600 mm, 한 칸 60 mm)의 **칸 꼭짓점**이다. 빨간 점이 base_link
 (270, 0) mm이고, 시작 범위 모서리 (270, ±60)·(330, ±60)과 목표 중심 (390, 0)이 모두 칸 꼭짓점이다
 (`cube_pose.yaml`의 `board`, `calibration.points_cells`).
 
 ```bash
+source ~/RobotLab/field_setup.bash yolo &&
 python3 cube_calibrate.py
 ```
 
@@ -113,6 +134,7 @@ python3 cube_calibrate.py
 ### 4. 확인
 
 ```bash
+source ~/RobotLab/field_setup.bash yolo &&
 python3 cube_calibrate.py --check
 ```
 
@@ -127,11 +149,23 @@ python3 cube_calibrate.py --check
 
 ### 5. ROS 2
 
+[ONESHOT 2-2절](../ONESHOT.md)에서 빌드를 마쳤으면 바로 실행한다. 터미널 A에서 아래 블록을 실행한 채로 둔다.
+
 ```bash
-colcon build --base-paths yolo_vision cube_vision --symlink-install \
-    --packages-select yolo_vision cube_vision
-source install/setup.bash
-ros2 launch cube_vision cube_vision.launch.py python_executable:="$(command -v python3)"
+source ~/RobotLab/field_setup.bash vision &&
+env -u DISPLAY ros2 launch cube_vision cube_vision.launch.py \
+  python_executable:="$(command -v python3)" \
+  config_path:="$PWD/yolo_vision/config/vision.yaml" \
+  model_path:="$PWD/yolo_vision/models/vision_pose_best.pt" \
+  cube_config_path:="$PWD/cube_vision/config/cube_pose.yaml" \
+  calibration_path:="$PWD/cube_vision/config/top_camera_calibration.yaml"
+```
+
+새 터미널 C에서 메시지를 확인한다.
+
+```bash
+source ~/RobotLab/field_setup.bash vision &&
+timeout 5s ros2 topic echo --once /vision/cube/pose
 ```
 
 launch는 yolo_vision의 `top_camera_publisher`와 `cube_pose_detector`를 띄운다. yolo_vision의 `yolo_object_detector`를
@@ -143,8 +177,7 @@ launch는 yolo_vision의 `top_camera_publisher`와 `cube_pose_detector`를 띄�
 | `/vision/<class>/pixel`, `detected`, `confidence`, `bbox` | | yolo_vision과 같음 (cube1, cube2, tip) |
 | `/vision/debug_image` | Image | yolo_vision 표시 + 분할 윤곽, pose 또는 pose를 못 낸 이유 |
 
-launch 인자: `config_path`, `model_path` (기본 week07 share), `cube_config_path`, `calibration_path` (기본 cube_vision share).
-위 기본 launch는 설치된 share 경로의 파일을 읽으므로 파일을 바꾸면 다시 빌드하고 노드를 재시작한다. ONESHOT 4절처럼 네 경로를 직접 지정했다면 수정된 파일 경로를 확인하고 카메라 노드를 재시작한다.
+위 명령은 네 파일의 경로를 직접 지정한다. 설정·보정·모델 교체 후에는 A를 재시작한다. 패키지나 launch 파일이 바뀌었다면 다시 빌드한다.
 제어 쪽은 시뮬레이션의 CubeTracker처럼 pose가 안 오는 동안 마지막 값을 쓰되 경과 시간(age)을 함께 본다.
 
 ## 테스트
@@ -152,5 +185,6 @@ launch 인자: `config_path`, `model_path` (기본 week07 share), `cube_config_p
 카메라·ROS·Ultralytics 없이 numpy, OpenCV, PyYAML, pytest만으로 돈다.
 
 ```bash
+source ~/RobotLab/field_setup.bash yolo &&
 python3 -m pytest -q tests
 ```

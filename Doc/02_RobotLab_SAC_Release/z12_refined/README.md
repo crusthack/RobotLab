@@ -15,6 +15,10 @@
 학습 가상환경을 활성화한 WSL 저장소 루트에서 실행한다. 출력은 새로운 폴더를 지정한다.
 
 ```bash
+(
+set -e
 cd "$HOME/src/RobotLab"
+source Simulation/02_RobotLab_SAC_Release/.venv/bin/activate
 OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 python Simulation/02_RobotLab_SAC_Release/z12_candidate/refine.py --out outputs/sub_z12_refine_repeat
+)
 ```

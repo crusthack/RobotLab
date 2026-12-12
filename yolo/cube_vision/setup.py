@@ -17,8 +17,8 @@ setup(
     ],
     install_requires=["setuptools", "numpy", "PyYAML"],
     zip_safe=True,
-    maintainer="Embedded Design Lab TA",
-    maintainer_email="ta@example.com",
+    maintainer="Team 13",
+    maintainer_email="team13@example.com",
     description="Cube base_link pose (/vision/cube/pose) on top of the yolo_vision YOLO detector",
     license="Apache-2.0",
     entry_points={

@@ -38,11 +38,15 @@ SubCommon은 Sub의 가중치·관측·제어기를 유지한 채, 평가용 임
 동일 패키지가 설치된 WSL 가상환경에서 저장소 루트로 이동한다. 결과 폴더는 새 이름을 사용한다. Main은 `Model/01_RobotLab_SAC_Curriculum/policies/asym_s13_v4l_policy_best.zip`을 쓴다. 이전 학생을 재현하려면 `MAIN_POLICY=asym_s13_v1_policy_best.zip`을 붙이고, 01 판정기도 끌기 판정 이전 커밋으로 맞춘다.
 
 ```bash
+(
+set -e
 cd "$HOME/src/RobotLab"
+source Simulation/01_RobotLab_SAC_Curriculum/.venv/bin/activate
 output=$(mktemp -d Doc/bench_XXXXXXXX)
 for role in Main Sub SubCommon; do
   OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python Doc/benchmark_01_02/run.py "$role" "$(basename "$output")"
 done
+)
 ```
 
 ## 배포 정책 SHA-256

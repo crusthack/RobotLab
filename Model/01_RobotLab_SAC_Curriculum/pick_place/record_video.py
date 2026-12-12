@@ -3,7 +3,7 @@
     python -m pick_place.record_video --run latest --model best
     python -m pick_place.record_video --scripted --seeds 0-2       # 동작 확인
 
-제출 규칙(TERM_PROJECT.md 1.4) 반영:
+평가 영상의 녹화 조건
     - 회차 내부는 편집·배속 없이 control step마다 1프레임, fps = 1/control_dt (실시간 1배속)
     - 화면에 회차 번호·Seed·시뮬레이션 경과 시간 표시
     - 회차 사이에는 짧은 안내 화면만 넣음 (초기화 구간 단축은 허용)

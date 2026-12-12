@@ -12,4 +12,4 @@ Main 작업판, 손끝 목표 Z 하한 12 mm, 기존 30초 제한 및 2초 유�
 
 고정 시드는 1700000~1700319로 이전 개선판과 회차별 시작 자세와 질량·마찰 배율을 대조했다. 독립 시험은 관측 기반 후보 57000000~57000319, 단일 후보 71001920~71002239로 서로 다르다. 고정 시험에서 작업판 접촉이 기록된 회차는 각각 192/320과 188/320이었다. 센서 재생 테스트는 두 모델에서 각각 2개 통과했다. 실제 로봇, 실제 YOLO, 실물 접촉력은 평가하지 않았다.
 
-[배포·실습 방법](../../../Model/02_RobotLab_SAC_Release/candidates/z12/README.md) · [선택 정책 기본](nominal.csv) · [고정](fixed.csv) · [독립](independent.csv) · [가중치 해시와 요약](benchmark.json) · [단일 정책 독립](../z12_speed90/independent.csv) · [단일 정책 요약](../z12_speed90/benchmark.json)
+[배포·실행 방법](../../../Model/02_RobotLab_SAC_Release/candidates/z12/README.md) · [선택 정책 기본](nominal.csv) · [고정](fixed.csv) · [독립](independent.csv) · [가중치 해시와 요약](benchmark.json) · [단일 정책 독립](../z12_speed90/independent.csv) · [단일 정책 요약](../z12_speed90/benchmark.json)

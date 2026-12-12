@@ -1,3 +1,3 @@
 # Jetson의 시스템 NVIDIA PyTorch/torchvision/OpenCV를 사용하는 가상환경용.
-# 조교 준비 시 --no-deps로 설치한다. 학생은 문서의 환경 확인만 수행한다.
+# 시스템 GPU 패키지를 유지하려면 --no-deps로 설치한다. docs/vision_training.md 참고.
 ultralytics==8.3.253

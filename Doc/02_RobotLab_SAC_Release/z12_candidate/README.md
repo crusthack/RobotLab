@@ -14,7 +14,11 @@
 저장소 루트에서 기존 Sub 시뮬레이션 가상환경을 활성화한 뒤 WSL에서 실행한다. 출력 폴더는 새 이름을 사용한다.
 
 ```bash
+(
+set -e
 cd "$HOME/src/RobotLab"
+source Simulation/02_RobotLab_SAC_Release/.venv/bin/activate
 python -m pip install scikit-learn==1.6.1 scipy==1.15.3
 OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 python Simulation/02_RobotLab_SAC_Release/z12_candidate/train.py --out outputs/sub_z12_repeat
+)
 ```

@@ -1,4 +1,4 @@
-"""Gymnasium environment: single-cube pick-and-place (Advanced Task).
+"""Gymnasium environment: single-cube pick-and-place.
 
     reset(seed)  -> 큐브를 X [0.270, 0.330], Y [-0.060, 0.060], yaw [-pi, pi]에 배치
     step(action) -> controller가 관절 목표 계산 -> frame_skip 만큼 물리 계산

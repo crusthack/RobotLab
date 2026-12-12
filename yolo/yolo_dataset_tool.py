@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Collect one object per configured class using the Week13 annotation workflow."""
+"""Capture and label one object per configured class for YOLO Pose."""
 
 from __future__ import annotations
 
@@ -211,7 +211,7 @@ def window_closed(window):
 
 
 class FullscreenView:
-    def __init__(self, window="Week 7 Topcam"):
+    def __init__(self, window="RobotLab · Camera capture"):
         self.window = window
         width, height = desktop_size()
         cv2.namedWindow(window, cv2.WINDOW_NORMAL | cv2.WINDOW_FREERATIO)
@@ -365,7 +365,7 @@ def prepare_dataset(root, config):
     # Ultralytics may cache sibling labels/train.cache and labels/val.cache.
     for split in ("train", "val"):
         (root / "labels" / (split+".cache")).unlink(missing_ok=True)
-    data = {"path": root.resolve().as_posix(), "train": "images/train", "val": "images/val",
+    data = {"train": "images/train", "val": "images/val",
             "kpt_shape": [1, 3], "flip_idx": [0], "names": config.names}
     (root / "dataset.yaml").write_text(yaml.safe_dump(data, sort_keys=False), encoding="utf-8")
     return len(samples)-count, count

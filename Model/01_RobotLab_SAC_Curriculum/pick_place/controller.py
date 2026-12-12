@@ -251,7 +251,7 @@ class ArmController:
                                   -self.max_step_rad[WRIST_ROLL], self.max_step_rad[WRIST_ROLL]))
         self.roll_target = float(np.clip(self.roll_target + roll_step, self._roll_range[0], self._roll_range[1]))
 
-        # Position: IK with step back-off as in week12.
+        # Position: reduce the Cartesian step if the IK solver rejects the target.
         current = self.grasp_point()
         target = np.clip(current + action[:3] * cfg.action_scale_m, cfg.workspace_low, cfg.workspace_high)
         info.target_xyz = target

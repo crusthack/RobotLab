@@ -1,6 +1,6 @@
 """Simulated top camera for the YOLO integration test: rendered frames and a matching board calibration.
 
-실물에서는 탑 카메라 영상 -> yolo/cube_vision(week7 YOLO + homography + HSV yaw) -> /vision/cube/pose 이다.
+실물에서는 탑 카메라 영상 -> yolo/cube_vision(YOLO Pose + homography + HSV yaw) -> /vision/cube/pose 이다.
 YOLO 통합 시험(pick_place.yolo_integration)에서는 MuJoCo가 탑 카메라 영상을 그려 /top_cam으로 보내고,
 실물과 같은 cube_vision 노드가 이를 처리한다. 이 모듈은 그 두 가지를 준비한다.
 

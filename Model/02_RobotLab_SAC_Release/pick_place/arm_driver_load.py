@@ -1,15 +1,15 @@
-"""so101_driver arm_driver + gripper servo load in /joint_states effort (05 정책의 파지 추정용).
+"""so101_driver arm_driver + gripper servo load in /joint_states effort (정책의 파지 추정용).
 
-so101_driver.arm_driver(수업 6주차 week06_ee_control의 드라이버)는 /joint_states에 position만 넣는다. 05 정책은 그리퍼 서보 부하로
-큐브를 쥐었는지 추정하므로(ros_node gripper_load_source:=effort), 이 노드는 수업 드라이버를 그대로 이어받고
+so101_driver.arm_driver는 /joint_states에 position만 넣는다. 정책은 그리퍼 서보 부하로
+큐브를 쥐었는지 추정하므로(ros_node gripper_load_source:=effort), 이 노드는 기본 드라이버를 그대로 이어받고
 상태를 발행할 때 그리퍼 STS3215의 Present Load(주소 60)를 읽어 effort에 넣는다. 나머지 동작
-(토크 시작 시 해제, /safety/torque_enable, 속도 제한, 목표 시간 초과 시 유지)은 수업 드라이버와 같다.
+(토크 시작 시 해제, /safety/torque_enable, 속도 제한, 목표 시간 초과 시 유지)은 기본 드라이버와 같다.
 
-    source ~/ros2_base/install/setup.bash && source ~/robotlab-field/driver/install/setup.bash
-    python -m pick_place.arm_driver_load          # 수업 arm_driver 대신 실행 (같은 토픽, 같은 joints.yaml)
+    source ~/RobotLab/field_setup.bash 01 &&
+    python -m pick_place.arm_driver_load          # 기본 arm_driver 대신 실행 (같은 토픽, 같은 joints.yaml)
 
 effort 단위: 서보 원시값 (최대 토크의 0.1%, -1000..1000, 부호 = 부하 방향). 그리퍼 외 관절은 0.
-ros_node의 gripper_load_scale은 약 0.00335(3.35 N·m / 1000)에서 시작해 실측으로 정한다(실물_실습안내 4.6).
+ros_node의 gripper_load_scale은 약 0.00335(3.35 N·m / 1000)에서 시작해 실측으로 정한다(실물_운용_가이드 4.6).
 부하 읽기가 0.2 s 넘게 실패하면 effort를 비워 보낸다. 정책 노드는 이때 'no effort'로 멈춘다.
 """
 
@@ -75,7 +75,7 @@ def main(args=None) -> None:
                 message.effort = effort
             self._state_publisher.publish(message)
 
-    # 이하 수업 arm_driver.main과 같은 시작·종료 안전 절차 (시작 시 토크 해제, 종료 시 해제).
+    # 이하 기본 arm_driver.main과 같은 시작·종료 안전 절차 (시작 시 토크 해제, 종료 시 해제).
     rclpy.init(args=args)
     config = load_joint_config(get_package_share_directory("so101_driver") + "/config/joints.yaml")
     bus = FeetechBus(config)

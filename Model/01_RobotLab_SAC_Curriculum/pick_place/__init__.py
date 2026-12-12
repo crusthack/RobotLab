@@ -1,4 +1,4 @@
-"""Team 13 term project: single-cube pick-and-place with SAC (MuJoCo)."""
+"""RobotLab: single-cube pick-and-place with SAC (MuJoCo)."""
 
 import os
 

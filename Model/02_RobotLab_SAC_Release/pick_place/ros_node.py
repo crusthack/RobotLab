@@ -1,16 +1,16 @@
 """ROS 2 node: run the Release policy on the real arm at 20 Hz.
 
-    source /opt/ros/humble/setup.bash
-    .venv/bin/python -m pick_place.ros_node --ros-args -p policy:=outputs/<student_run>/policy_best.zip
-    ros2 topic pub --once /policy_runner/enable std_msgs/msg/Bool "{data: true}"     # 회차 시작
-    ros2 topic pub --once /policy_runner/enable std_msgs/msg/Bool "{data: false}"    # 정지
+    source ~/RobotLab/field_setup.bash 02 &&
+    python -m pick_place.ros_node --ros-args --params-file robot_params.yaml -p policy:="$policy" -p dry_run:=true
+
+터미널 D에서 실행한다. 별도 터미널 C의 점검과 시작·정지는 ONESHOT.md 7절을 따른다.
 
 기본값은 dry_run:=true다. 이때는 관절 목표를 /policy_runner/joint_targets_preview로만 보내고 로봇은 움직이지 않는다.
 센서 연결·관절 순서·좌표가 맞는지 확인한 뒤 -p dry_run:=false로 실제 /joint_targets에 보낸다.
 
 입력
     /joint_states      sensor_msgs/JointState  관절각(rad). effort = 서보 부하 (그리퍼 파지 추정에 사용)
-    /vision/cube/pose  geometry_msgs/PoseStamped  yolo/cube_vision 출력(week7 YOLO + 보정). base_link xy(m), z축 yaw,
+    /vision/cube/pose  geometry_msgs/PoseStamped  yolo/cube_vision 출력(YOLO Pose + 보정). base_link xy(m), z축 yaw,
                        header.stamp = 촬영 시각 (지연 계산에 씀)
     /policy_runner/enable  std_msgs/Bool  true = 회차 시작, false = 정지
 출력
@@ -22,7 +22,7 @@
     - 회차 시작 조건: 관절·카메라 메시지가 신선함, 그리퍼 열림, 큐브 검출 있음.
     - 관절 메시지가 max_joint_age_s보다 오래되거나, 파지하지 않은 채 camera_timeout_s 동안 검출이 없거나,
       처리 중 예외가 나면 그 자리 관절값을 목표로 한 번 보내고 멈춘다.
-    - 수업 /joint_targets는 발행이 끊겨도 마지막 목표를 유지한다. 이 노드의 정지는 물리 비상정지가 아니다.
+    - 드라이버는 /joint_targets 발행이 끊겨도 마지막 목표를 유지한다. 이 노드의 정지는 물리 비상정지가 아니다.
       비상정지는 장비 쪽에서 따로 준비한다.
 """
 

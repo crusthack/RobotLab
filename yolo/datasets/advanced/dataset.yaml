@@ -1,4 +1,3 @@
-path: /home/wen/robotlab-field/vision/datasets/advanced
 train: images/train
 val: images/val
 kpt_shape:

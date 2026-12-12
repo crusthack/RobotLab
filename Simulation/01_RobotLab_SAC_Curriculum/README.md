@@ -1,10 +1,10 @@
 # 01 · RobotLab SAC Curriculum · 커리큘럼과 특권정보 전문가 증류
 
-[수업 제공 코드와 달라진 점 · 직접 구현 순서](수업코드_비교와_구현.md)
+[구현 가이드 · 구성 요소와 처리 순서](구현_가이드.md)
 
 **학습 소요 시간** · 기존 실행에서 교사 200만 스텝은 7시간 54분, 학생 비대칭 SAC 100만 스텝은 4시간 2분이었다. 증류와 별도 평가 시간은 추가된다. [실험 기록](../../Doc/01_RobotLab_SAC_Curriculum/experiment_notes.md)
 
-실물에서 배포 정책부터 실행할 때는 [실습용 모델](../../Model/01_RobotLab_SAC_Curriculum/README.md)을 사용한다. 아래 절차는 학습과 평가를 다시 수행할 때 사용한다.
+실물에서 배포 정책부터 실행할 때는 [배포 모델](../../Model/01_RobotLab_SAC_Curriculum/README.md)을 사용한다. 아래 절차는 학습과 평가를 다시 수행할 때 사용한다.
 
 01 SAC Original의 환경을 바탕으로, 교과목 기준인 **"RL 에이전트가 로봇의 행동을 직접 출력하는 정책"**에 맞게 다시 설계한 모델이다.
 
@@ -30,7 +30,7 @@
 
 ### 보상 (`pick_place/reward.py`)
 
-shaping은 `10 × (Φ(s′) − Φ(s))`로만 준다(Ng et al., 1999의 potential 차분). 같은 상태에 머물면 shaping이 0이고 시간 비용만 남으므로 버티기가 이득이 아니다. Φ는 과제 순서를 따라 단조 증가한다.
+shaping은 `10 × (Φ(s′) − Φ(s))`로만 준다(Ng et al., 1999의 potential 차분). 같은 상태에 머물면 shaping이 0이고 시간 비용만 남으므로 버티기가 이득이 아니다. Φ는 동작 순서를 따라 단조 증가한다.
 
 처음에는 할인 형태 `γΦ(s′) − Φ(s)`를 썼으나 다음 문제 때문에 바꿨다.
 - 할인 형태에서는 쥐고 있는 동안 매 스텝 약 −0.13을 받는다. 무한 수평선으로 합하면 쥐고 버티는 가치와 바로 떨어뜨리는 가치가 같아진다.
@@ -110,9 +110,11 @@ critic은 학습할 때만 쓰므로 특권 관측을 줘도 실물 실행에 �
 
 ### 1. WSL 저장소에서 학습 환경 준비
 
-처음이면 [WSL에서 저장소 받기](../../README.md#wsl에서-저장소-받기)를 먼저 실행한다. 이후에는 WSL에서 아래 디렉터리를 열어 같은 Bash 창에서 진행한다. 체크포인트와 로그는 이 폴더 아래 `outputs/`에 쌓인다. 같은 실행 이름이 이미 있으면 새 이름으로 학습하고 이후 명령의 체크포인트 경로에도 그 이름을 사용한다.
+처음이면 [WSL에서 저장소 받기](../../README.md#wsl에서-저장소-받기)를 먼저 실행한다. 설치 이후 각 블록은 새 WSL Bash에서도 실행할 수 있다. 체크포인트와 로그는 이 폴더 아래 `outputs/`에 쌓인다. 같은 실행 이름이 이미 있으면 새 이름으로 학습하고 이후 명령의 체크포인트 경로에도 그 이름을 사용한다.
 
 ```bash
+(
+set -e
 cd "$HOME/src/RobotLab/Simulation/01_RobotLab_SAC_Curriculum"
 python3 -m venv .bootstrap
 .bootstrap/bin/python -m pip install uv
@@ -122,6 +124,7 @@ source .venv/bin/activate
 python -m pip install torch==2.9.1 --index-url https://download.pytorch.org/whl/cpu  # CPU용 PyTorch 설치
 python -m pip install -r requirements.txt  # 학습과 시뮬레이션에 필요한 패키지 설치
 python -m pytest -q  # 환경·보상·커리큘럼 계약 테스트 (약 20초)
+)
 ```
 
 ### 2. 교사 정책 학습
@@ -129,6 +132,8 @@ python -m pytest -q  # 환경·보상·커리큘럼 계약 테스트 (약 20초)
 > **새 보상(`low_move`)으로 선생부터 학생까지 다시 만들 때는 [`선생_재학습.md`](선생_재학습.md)를 따른다.** `tools/retrain_teacher_student.sh` 하나가 선생(350만 스텝) → 증류 → 비대칭 SAC → 평가·끌기 지표를 이어서 돌린다.
 
 ```bash
+cd "$HOME/src/RobotLab/Simulation/01_RobotLab_SAC_Curriculum"
+source .venv/bin/activate
 time python -m pick_place.train --role teacher --run-name teacher_s13  # 기본 200만 스텝, 환경 8개
 tail outputs/teacher_s13/curriculum.csv          # 단계가 열린 시점과 단계별 성공률
 tail outputs/teacher_s13/evaluations/history.csv # 5만 스텝마다 full 조건 검증 20회
@@ -139,6 +144,8 @@ tail outputs/teacher_s13/evaluations/history.csv # 5만 스텝마다 full 조건
 학습이 끝났는데 커리큘럼이 아직 full에 닿지 않았으면 처음부터 다시 돌리지 말고 이어서 학습한다. 가중치·옵티마이저·엔트로피 계수를 불러와 새 run 폴더에서 계속하며, 커리큘럼은 원래 run의 `curriculum.csv`에서 그 모델이 저장된 시점의 단계부터 시작한다. `--steps`는 추가 step 수다.
 
 ```bash
+cd "$HOME/src/RobotLab/Simulation/01_RobotLab_SAC_Curriculum"
+source .venv/bin/activate
 time python -m pick_place.train --role teacher --resume outputs/teacher_s13/policy_final.zip \
     --steps 1000000 --run-name teacher_s13_cont --device cuda     # 체크포인트(checkpoints/*.zip)도 가능, --resume-stage로 단계 지정
 ```
@@ -148,6 +155,8 @@ replay buffer는 저장되지 않으므로 처음 1만 step은 무작위 행동�
 ### 3. 교사 행동을 학생에게 증류
 
 ```bash
+cd "$HOME/src/RobotLab/Simulation/01_RobotLab_SAC_Curriculum"
+source .venv/bin/activate
 time python -m pick_place.distill --teacher outputs/teacher_s13/policy_best.zip --run-name distill_s13
 cat outputs/distill_s13/history.csv   # 회차별 선생 비율, 표본 수, 학생 검증 성공률
 ```
@@ -157,6 +166,8 @@ cat outputs/distill_s13/history.csv   # 회차별 선생 비율, 표본 수, 학
 ### 4. 비대칭 SAC로 학생 개선
 
 ```bash
+cd "$HOME/src/RobotLab/Simulation/01_RobotLab_SAC_Curriculum"
+source .venv/bin/activate
 time python -m pick_place.train --role asymmetric --init-policy outputs/distill_s13/policy_best.zip \
     --teacher outputs/teacher_s13/policy_final.zip --run-name asym_s13 --device cpu   # 기본 100만 스텝
 ```
@@ -168,6 +179,8 @@ time python -m pick_place.train --role asymmetric --init-policy outputs/distill_
 실물 배포 대상은 **학생** 정책이다. 선생 정책도 같은 명령으로 평가할 수 있지만 특권 관측을 쓰므로 실물에는 올릴 수 없다.
 
 ```bash
+cd "$HOME/src/RobotLab/Simulation/01_RobotLab_SAC_Curriculum"
+source .venv/bin/activate
 python -m pick_place.evaluate --policy outputs/asym_s13/policy_best.zip --seeds 0-99 --output-dir outputs/asym_s13/eval100_best
 python -m pick_place.benchmark --policy outputs/asym_s13/policy_best.zip --start-seed 1700000 --trials 320  # 다른 모델과 같은 복합 시험
 MUJOCO_GL=egl python -m pick_place.record_video --policy outputs/asym_s13/policy_best.zip --seeds 0-9 --no-preview --output outputs/asym_s13/video/simulation.mp4
@@ -175,17 +188,17 @@ MUJOCO_GL=egl python -m pick_place.record_video --policy outputs/asym_s13/policy
 
 ### 6. Jetson 실물 실행
 
-배포 학생을 사용할 때는 [ONESHOT](../../ONESHOT.md)에서 01을 선택한다. 새로 학습한 학생을 시험할 때는 해당 ZIP을 Jetson 01 폴더의 `policies/`에 새 이름으로 복사하고, 미리보기와 실물 실행에서 같은 정책 경로를 사용한다. 실측 관절과 카메라 입력 점검은 [실물 안내](../../Model/01_RobotLab_SAC_Curriculum/실물_실습안내.md)에 있다.
+배포 학생을 사용할 때는 [ONESHOT](../../ONESHOT.md)에서 01을 선택한다. 새로 학습한 학생을 시험할 때는 해당 ZIP을 Jetson 01 폴더의 `policies/`에 새 이름으로 복사하고, 미리보기와 실물 실행에서 같은 정책 경로를 사용한다. 실측 관절과 카메라 입력 점검은 [실물 안내](../../Model/01_RobotLab_SAC_Curriculum/실물_운용_가이드.md)에 있다.
 
 #### ROS와 YOLO를 포함한 시뮬레이션
 
-이 선택 시험은 ROS와 비전 패키지가 설치된 Jetson의 01 배포 폴더에서 실행한다. 실물 드라이버와 격리된 ROS 도메인을 사용한다. ONESHOT 2-1에서 만든 카메라·정책 공용 가상환경을 활성화하고 ROS 설치 경로를 입력한다.
+이 시험은 [ONESHOT 2절](../../ONESHOT.md)을 마친 Jetson의 새 Bash에서 실행한다. 실물 드라이버와 카메라를 종료하고 실물과 분리된 77번 도메인을 사용한다.
 
 ```bash
-cd ~/robotlab-field/01
-source ../venv/bin/activate
-IFS= read -r -p 'ROS 기본 setup.bash 절대 경로: ' ros_setup
-python -m pick_place.yolo_integration --policy policies/asym_s13_v4l_policy_best.zip --ros-setup "$ros_setup" --yolo-dir "$HOME/robotlab-field/vision" --vision-python "$HOME/robotlab-field/venv/bin/python3" --seeds 0-9  # 렌더링 영상에서 YOLO 검출부터 학생 제어까지 평가
+source ~/RobotLab/field_setup.bash 01 &&
+python -m pick_place.yolo_integration --policy "$policy" --ros-setup "$ROS_SETUP" \
+  --yolo-dir "$HOME/RobotLab/yolo" --vision-python "$VIRTUAL_ENV/bin/python3" \
+  --domain-id 77 --seeds 0-9
 ```
 
 Jetson에서 `asym_s13_v1` policy_best로 시드 0–9를 돌린 결과(2026-12-09, 회차당 1회라 표본이 작다):
@@ -220,11 +233,11 @@ Jetson에서 `asym_s13_v1` policy_best로 시드 0–9를 돌린 결과(2026-12-
   - 손목과 그리퍼는 정책이 요청할 때만 움직인다.
   - 기본 reset은 01과 같은 공식 배치다.
   - 커리큘럼의 쥔 상태가 유효하다.
-  - Φ가 과제 순서대로 증가한다.
+  - Φ가 동작 순서대로 증가한다.
   - 큐브를 들고 버티면 스텝 보상이 음수다.
   - 내려놓기의 총 보상이 버티기보다 크다.
   - 무작위화는 매 reset마다 기준값에서 다시 뽑는다.
-- 규칙 기반 점검 정책이 시드 0–9에서 6/10을 성공한다. 환경과 판정이 과제를 풀 수 있는 상태라는 뜻이다.
+- 규칙 기반 점검 정책이 시드 0–9에서 6/10을 성공한다. 환경과 판정이 목표 달성을 판정할 수 있는 상태라는 뜻이다.
 - 학습, 증류, 학생 미세조정, 평가, 벤치마크를 짧게 실행해 각 단계가 끝까지 도는 것을 확인했다.
 - 확인 실행 중 도메인 무작위화 버그를 찾아 고쳤다.
   - 원인: `mujoco.mj_setConst`가 `qpos`를 모델 기본 자세로 덮어썼다. 그래서 무작위화를 켠 학습 회차(선생 학습·DAgger·학생 미세조정의 기본값)는 모두 같은 자리에서 시작했다. 팔은 기본 자세, 큐브는 (0.30, 0)이었다.

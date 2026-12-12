@@ -9,7 +9,7 @@
 #   field/session.sh calib            카메라 보정 (검출 노드를 멈추고 cube_calibrate.py, 끝나면 vision-restart)
 #   field/session.sh calib-check      카메라 확인 화면 (cube_calibrate.py --check)
 #   field/session.sh vision-restart   보정 파일 반영: colcon build 후 cube_vision 다시 실행
-#   field/session.sh torque on|off    수업 드라이버 토크 켜기/끄기 (/safety/torque_enable, 끄면 팔이 처진다)
+#   field/session.sh torque on|off    기본 드라이버 토크 켜기/끄기 (/safety/torque_enable, 끄면 팔이 처진다)
 #   field/session.sh ready            준비 자세로 목표 한 번 보내기 (팔이 움직인다)
 #   field/session.sh dry | run        정책 노드 시작 (dry = 목표 미리보기만, run = 실제 /joint_targets)
 #   field/session.sh go | stop        회차 시작 (/policy_runner/enable true) | 정지 (false)
@@ -23,9 +23,9 @@
 set -euo pipefail
 
 FIELD_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-R05_DIR="$(dirname "$FIELD_DIR")"
+POLICY_DIR="$(dirname "$FIELD_DIR")"
 SESSION=robot
-LOG_ROOT="$R05_DIR/field_logs"
+LOG_ROOT="$POLICY_DIR/field_logs"
 LOG_DIR="$LOG_ROOT/current"
 # shellcheck source=/dev/null
 source "$FIELD_DIR/site.env"
@@ -35,52 +35,42 @@ if [[ "${1:-}" != start && -f "$LOG_DIR/resolved.env" ]] && tmux has-session -t 
     source "$LOG_DIR/resolved.env"
 fi
 
-if [[ -z "${YOLO_DIR}" ]]; then
-    for d in "$HOME/robotlab-field/vision" "$HOME/yolo" "$R05_DIR/../../yolo"; do
-        [[ -d "$d/cube_vision" ]] && YOLO_DIR="$(cd "$d" && pwd)" && break
-    done
-fi
-if [[ -z "${YOLO_VENV}" ]]; then
-    for v in "$HOME/robotlab-field/venv" "${YOLO_DIR:-/nonexistent}/.venv"; do
-        [[ -f "$v/bin/activate" ]] && YOLO_VENV="$v" && break
-    done
-fi
 if [[ -z "${POLICY}" ]]; then
-    for p in "$R05_DIR/policies/asym_s13_v4l_policy_best.zip" \
-             "$R05_DIR/../../Doc/01_RobotLab_SAC_Curriculum/policies/asym_s13_v4l_policy_best.zip" \
-             "$R05_DIR/policies/asym_s13_v2_speed_policy_final.zip" \
-             "$R05_DIR/../../Doc/01_RobotLab_SAC_Curriculum/policies/asym_s13_v2_speed_policy_final.zip" \
-             "$R05_DIR/policies/asym_s13_v1_policy_best.zip" \
-             "$R05_DIR/../../Doc/01_RobotLab_SAC_Curriculum/policies/asym_s13_v1_policy_best.zip"; do
+    for p in "$POLICY_DIR/policies/asym_s13_v4l_policy_best.zip" \
+             "$POLICY_DIR/../../Doc/01_RobotLab_SAC_Curriculum/policies/asym_s13_v4l_policy_best.zip" \
+             "$POLICY_DIR/policies/asym_s13_v2_speed_policy_final.zip" \
+             "$POLICY_DIR/../../Doc/01_RobotLab_SAC_Curriculum/policies/asym_s13_v2_speed_policy_final.zip" \
+             "$POLICY_DIR/policies/asym_s13_v1_policy_best.zip" \
+             "$POLICY_DIR/../../Doc/01_RobotLab_SAC_Curriculum/policies/asym_s13_v1_policy_best.zip"; do
         [[ -f "$p" ]] && POLICY="$(cd "$(dirname "$p")" && pwd)/$(basename "$p")" && break
     done
 fi
-PARAMS="$R05_DIR/robot_params.yaml"
+PARAMS="$POLICY_DIR/robot_params.yaml"
 
-domain_line() { [[ -n "${ROS_DOMAIN_ID:-}" ]] && echo "export ROS_DOMAIN_ID=$ROS_DOMAIN_ID; " || true; }
-# activate 뒤 bin을 PATH 앞에 직접 넣는다 (venv 폴더를 옮기면 activate의 경로가 틀어지므로)
-ENV05="$(domain_line)source '$ROS_SETUP' && source '$R05_DIR/.venv/bin/activate' && export PATH='$R05_DIR/.venv/bin':\$PATH PYTHONDONTWRITEBYTECODE=1 && cd '$R05_DIR'"
-ENVDRV="$ENV05 && source '$DRIVER_SETUP'"
-ENVYOLO="$(domain_line)source '$ROS_SETUP' && source '${YOLO_VENV}/bin/activate' && export PATH='${YOLO_VENV}/bin':\$PATH && cd '${YOLO_DIR}' && { [[ -f install/setup.bash ]] && source install/setup.bash || true; }"
-VISION_LAUNCH="ros2 launch cube_vision cube_vision.launch.py python_executable:=\"\$(command -v python3)\""
-VISION_BUILD="colcon build --base-paths yolo_vision cube_vision --symlink-install --packages-select yolo_vision cube_vision && source install/setup.bash"
-P05="--ros-args --params-file '$PARAMS'"
+domain_line() { echo "export ROS_DOMAIN_ID=$ROS_DOMAIN_ID ROS_LOCALHOST_ONLY=0 RMW_IMPLEMENTATION=rmw_fastrtps_cpp; "; }
+POLICY_ENV="$(domain_line)source '$ROS_SETUP' && source '$POLICY_VENV/bin/activate' && export PYTHONDONTWRITEBYTECODE=1 && cd '$POLICY_DIR'"
+ENVDRV="$POLICY_ENV && source '$DRIVER_SETUP'"
+ENVYOLO="$(domain_line)source '$ROS_SETUP' && source '$YOLO_VENV/bin/activate' && cd '$YOLO_DIR' && source install/local_setup.bash"
+VISION_LAUNCH="env -u DISPLAY ros2 launch cube_vision cube_vision.launch.py python_executable:=\"\$(command -v python3)\" config_path:='$YOLO_DIR/yolo_vision/config/vision.yaml' model_path:='$YOLO_DIR/yolo_vision/models/vision_pose_best.pt' cube_config_path:='$YOLO_DIR/cube_vision/config/cube_pose.yaml' calibration_path:='$YOLO_DIR/cube_vision/config/top_camera_calibration.yaml'"
+VISION_BUILD="colcon build --base-paths yolo_vision cube_vision --symlink-install --packages-select yolo_vision cube_vision && source install/local_setup.bash"
+POLICY_ARGS="--ros-args --params-file '$PARAMS'"
 
 die() { echo "오류: $*" >&2; exit 1; }
 need_session() { tmux has-session -t "$SESSION" 2>/dev/null || die "세션이 없다. 먼저 field/session.sh start"; }
 send() { tmux send-keys -t "$SESSION:$1" "$2" Enter; }            # 창에 명령 입력 + Enter
 type_only() { tmux send-keys -t "$SESSION:$1" "$2"; }               # 입력만 (Enter는 사람이)
 interrupt() { tmux send-keys -t "$SESSION:$1" C-c; sleep 1; }
-run05() { bash -c "$ENV05 && $1"; }                                 # 이 셸에서 바로 (출력이 호출한 쪽으로)
+run_policy_command() { bash -c "$POLICY_ENV && $1"; }                                 # 이 셸에서 바로 (출력이 호출한 쪽으로)
 mark() { echo "[$(date +%H:%M:%S)] $*" >> "$LOG_DIR/steps.log"; }
 
 preconditions() {
     command -v tmux >/dev/null || die "tmux가 없다: sudo apt install tmux"
     [[ -f "$ROS_SETUP" ]] || die "ROS_SETUP 없음: $ROS_SETUP (field/site.env)"
     [[ -f "$DRIVER_SETUP" ]] || die "DRIVER_SETUP 없음: $DRIVER_SETUP (field/site.env)"
-    [[ -f "$R05_DIR/.venv/bin/activate" ]] || die "05 venv 없음: $R05_DIR/.venv (실습안내 2.2)"
+    [[ -f "$POLICY_VENV/bin/activate" ]] || die "정책 venv 없음: $POLICY_VENV (운용 가이드 2.2)"
     [[ -n "${YOLO_DIR}" && -d "$YOLO_DIR/cube_vision" ]] || die "YOLO_DIR를 찾지 못했다 (field/site.env)"
-    [[ -n "${YOLO_VENV}" ]] || die "YOLO_VENV를 찾지 못했다 (field/site.env)"
+    [[ -f "$YOLO_VENV/bin/activate" ]] || die "비전 venv 없음: $YOLO_VENV"
+    [[ -f "$YOLO_DIR/install/local_setup.bash" ]] || die "비전 빌드 필요 (ONESHOT 2-2)"
     [[ -n "${POLICY}" && -f "$POLICY" ]] || die "정책 파일 없음 (field/site.env POLICY)"
     [[ -f "$PARAMS" ]] || die "robot_params.yaml 없음: $PARAMS"
 }
@@ -93,7 +83,7 @@ start)
     stamp="$(date +%Y%m%d_%H%M)"
     mkdir -p "$LOG_ROOT/$stamp"
     ln -sfn "$stamp" "$LOG_DIR"
-    { for v in ROS_SETUP DRIVER_SETUP YOLO_DIR YOLO_VENV POLICY; do printf '%s=%q\n' "$v" "${!v}"; done
+    { for v in ROS_SETUP DRIVER_SETUP YOLO_DIR YOLO_VENV POLICY_VENV POLICY; do printf '%s=%q\n' "$v" "${!v}"; done
       [[ -n "${ROS_DOMAIN_ID:-}" ]] && printf 'export ROS_DOMAIN_ID=%q\n' "$ROS_DOMAIN_ID"; } > "$LOG_DIR/resolved.env"
     tmux new-session -d -s "$SESSION" -n driver -x 200 -y 50
     for w in vision zero policy bag ops; do tmux new-window -d -t "$SESSION" -n "$w"; done
@@ -103,8 +93,8 @@ start)
     send driver "$ENVDRV"
     type_only driver "python -m pick_place.arm_driver_load"
     send vision "$ENVYOLO && $VISION_LAUNCH"
-    for w in zero policy ops; do send "$w" "$ENV05"; done
-    send bag "$ENV05 && mkdir -p '$LOG_ROOT/$stamp/bags' && cd '$LOG_ROOT/$stamp/bags'"
+    for w in zero policy ops; do send "$w" "$POLICY_ENV"; done
+    send bag "$POLICY_ENV && mkdir -p '$LOG_ROOT/$stamp/bags' && cd '$LOG_ROOT/$stamp/bags'"
     mark "session start (policy=$POLICY, yolo=$YOLO_DIR, venv=$YOLO_VENV, domain=${ROS_DOMAIN_ID:-default})"
     echo "세션 robot 시작. 로그: $LOG_ROOT/$stamp"
     echo "카메라 검출은 실행 중. 드라이버는 driver 창에 입력만 해 두었다: 팔을 손으로 받친 뒤 field/session.sh driver"
@@ -117,18 +107,18 @@ driver)
 check)
     need_session; mark "preflight"
     set +e
-    run05 "python -m pick_place.preflight $P05 -p policy:='$POLICY' -p log_dir:='$LOG_DIR' \
+    run_policy_command "python -m pick_place.preflight $POLICY_ARGS -p policy:='$POLICY' -p log_dir:='$LOG_DIR' \
         ${YOLO_DIR:+-p calibration_file:='$YOLO_DIR/cube_vision/config/top_camera_calibration.yaml'}" 2>&1 \
         | grep -v '^\[INFO\]' | tee -a "$LOG_DIR/preflight.log"
     code=${PIPESTATUS[0]}; set -e
     mark "preflight exit $code"; exit "$code"
     ;;
 zero-verify)
-    need_session; interrupt zero; send zero "python -m pick_place.zero_calibrate $P05 -p params_file:='$PARAMS' -p verify:=true"
+    need_session; interrupt zero; send zero "python -m pick_place.zero_calibrate $POLICY_ARGS -p params_file:='$PARAMS' -p verify:=true"
     mark "zero verify start"; echo "zero 창에서 확인 모드 시작. 터치마다 field/session.sh key zero ENTER"
     ;;
 zero)
-    need_session; interrupt zero; send zero "python -m pick_place.zero_calibrate $P05 -p params_file:='$PARAMS'"
+    need_session; interrupt zero; send zero "python -m pick_place.zero_calibrate $POLICY_ARGS -p params_file:='$PARAMS'"
     mark "zero calibrate start"; echo "zero 창에서 보정 모드 시작. 터치마다 key zero ENTER, 저장 key zero s, 그리퍼 영점 key zero g, 끝 key zero q"
     ;;
 calib|calib-check)
@@ -144,9 +134,9 @@ vision-restart)
     ;;
 torque)
     need_session; value="${1:?on 또는 off}"; [[ "$value" == on ]] && b=true || b=false
-    type=$(run05 "ros2 topic type /safety/torque_enable 2>/dev/null" || true)
-    [[ "$type" == "std_msgs/msg/Bool" ]] || die "/safety/torque_enable 형식이 '$type' (드라이버가 꺼졌거나 Bool이 아님). 수업 방식대로 켠다"
-    run05 "ros2 topic pub --once /safety/torque_enable std_msgs/msg/Bool '{data: $b}' >/dev/null"
+    type=$(run_policy_command "ros2 topic type /safety/torque_enable 2>/dev/null" || true)
+    [[ "$type" == "std_msgs/msg/Bool" ]] || die "/safety/torque_enable 형식이 '$type' (드라이버가 꺼졌거나 Bool이 아님). 드라이버 상태와 토픽을 확인한다"
+    run_policy_command "ros2 topic pub --once /safety/torque_enable std_msgs/msg/Bool '{data: $b}' >/dev/null"
     mark "torque $value"; echo "토크 $value 보냄. 확인: field/session.sh show driver"
     ;;
 note)
@@ -154,7 +144,7 @@ note)
     ;;
 ready)
     need_session
-    run05 "python - '$PARAMS' <<'PY'
+    run_policy_command "python - '$PARAMS' <<'PY'
 import sys, numpy as np, yaml, rclpy, time
 from sensor_msgs.msg import JointState
 from pick_place.env import load_config
@@ -173,13 +163,13 @@ PY"
 dry|run)
     need_session; interrupt policy
     dry=true; [[ "$cmd" == run ]] && dry=false
-    send policy "python -m pick_place.ros_node $P05 -p policy:='$POLICY' -p dry_run:=$dry"
+    send policy "python -m pick_place.ros_node $POLICY_ARGS -p policy:='$POLICY' -p dry_run:=$dry"
     mark "policy node start dry_run=$dry"
     echo "policy 창에서 정책 노드 시작 (dry_run=$dry). 회차 시작: field/session.sh go"
     ;;
 go|stop)
     need_session; value=true; [[ "$cmd" == stop ]] && value=false
-    run05 "ros2 topic pub --once /policy_runner/enable std_msgs/msg/Bool '{data: $value}' >/dev/null"
+    run_policy_command "ros2 topic pub --once /policy_runner/enable std_msgs/msg/Bool '{data: $value}' >/dev/null"
     mark "enable $value"; echo "enable $value 보냄. 결과: field/session.sh show policy"
     ;;
 bag)

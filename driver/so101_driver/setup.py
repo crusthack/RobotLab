@@ -17,7 +17,7 @@ setup(
     zip_safe=True,
     maintainer="Team 13",
     maintainer_email="team13@example.com",
-    description="SO-101 Feetech servo driver (class week 6 arm_driver, driver parts only)",
+    description="SO-101 Feetech servo driver",
     license="License not specified in supplied teaching materials",
     entry_points={
         "console_scripts": [

@@ -228,7 +228,7 @@ def main() -> None:
         scheduler = CurriculumScheduler(
             stages, curriculum_config["advance_success_rate"], curriculum_config["window_episodes"],
             curriculum_config["frontier_probability"],
-            # 증류된 학생은 이미 전체 과제를 배운 상태이므로 마지막 단계 비율로 시작한다
+            # 증류된 학생은 이미 전체 동작을 배운 상태이므로 마지막 단계 비율로 시작한다
             # 이어 학습은 원래 run이 멈춘 단계부터
             start_index=(stages.index(resume_stage) if resume_stage is not None
                          else 0 if args.role == "teacher" else len(stages) - 1),

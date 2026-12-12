@@ -1,6 +1,8 @@
 # Simulation · WSL 학습과 평가
 
-[WSL에서 저장소 받기](../README.md#wsl에서-저장소-받기)를 마친 뒤 `~/src/RobotLab/Simulation/`에서 모델을 선택한다. 모델별 README에서 WSL 환경 준비, 학습, 시드 평가, 녹화 순으로 진행한다. 실습실로 바로 가져갈 가중치는 [Model](../Model/README.md)에 있다.
+이 폴더는 PC 시뮬레이션용이다. ROS 없이 모델별 `.venv`를 사용한다. Jetson 실물 명령은 [ONESHOT](../ONESHOT.md)에서 확인한다.
+
+[WSL에서 저장소 받기](../README.md#wsl에서-저장소-받기)를 마친 뒤 `~/src/RobotLab/Simulation/`에서 모델을 선택한다. 모델별 README에서 WSL 환경 준비, 학습, 시드 평가, 녹화 순으로 진행한다. 현장에 배포할 가중치는 [Model](../Model/README.md)에 있다.
 
 - [01 · SAC Curriculum](01_RobotLab_SAC_Curriculum/README.md) — 교사 학습, 학생 증류 및 SAC 미세조정
 - [02 · SAC Release](02_RobotLab_SAC_Release/README.md) — SAC 초기화, 행동 학습 및 12 mm 정책 개선
