@@ -65,13 +65,19 @@ class MeasuredController(ArmController):
 
 class PolicyRuntime:
     def __init__(self, policy_path: str | Path, config_path: Optional[str | Path] = None,
-                 runtime_config: Optional[RuntimeConfig] = None) -> None:
+                 runtime_config: Optional[RuntimeConfig] = None,
+                 sag_comp_gain: float = 0.0, sag_comp_max_rad: float = 0.0) -> None:
         self.full_config = load_config(config_path)
         task = self.full_config["task"]
         self.task = task
         self.scene = Scene(project_directory() / "models" / task["model_file"], surface_z=task["surface_z_m"])
         self.scene.place_cube(np.asarray(PARKED_CUBE_XY), 0.0)
-        self.controller = MeasuredController(self.scene, ControlConfig.from_config(task))
+        control = ControlConfig.from_config(task)
+        if sag_comp_gain or sag_comp_max_rad:               # 실물 처짐 보정 (ControlConfig 설명 참고)
+            if not (0.0 <= sag_comp_gain <= 1.0) or not (0.0 <= sag_comp_max_rad <= 0.2):
+                raise ValueError("sag_comp_gain must be in [0, 1] and sag_comp_max_rad in [0, 0.2]")
+            control.sag_comp_gain, control.sag_comp_max_rad = float(sag_comp_gain), float(sag_comp_max_rad)
+        self.controller = MeasuredController(self.scene, control)
         self.goal_center = np.asarray(task["goal"]["center_xy"], dtype=np.float64)
         self.goal_half = float(task["goal"]["half_size_m"])
         self.cube_half = float(task["cube"]["half_size_m"])
