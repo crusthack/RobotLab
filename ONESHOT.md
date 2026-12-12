@@ -90,28 +90,25 @@ export RMW_IMPLEMENTATION=rmw_fastrtps_cpp
 
 ## 2. Jetson에서 최초 1회 설치
 
-**2-1. 팔 정책 환경.** 1절 마지막의 SSH로 접속한 Jetson에서 실행한다. 시스템 Python으로 가상환경을 만드는 이유는 ROS의 Python 모듈인 `rclpy`도 함께 불러오기 위해서다.
+**2-1. 가상환경 하나 (카메라 + 정책).** 1절 마지막의 SSH로 접속한 Jetson에서 실행한다. 카메라와 정책이 `~/robotlab-field/venv` 하나를 같이 쓴다. 바탕은 수업에서 Ultralytics와 Jetson용 torchvision을 설치한 가상환경이다(torch는 Jetson 시스템의 NVIDIA torch 2.4). `~/robotlab-field/venv`가 없으면 [비전 환경 설치](yolo/docs/week7_practice.md) 1절로 먼저 만든다(Jetson용 torchvision 빌드에 시간이 걸린다). 그 위에 정책 패키지(MuJoCo, stable-baselines3 2.7.1)를 torch·torchvision을 고정한 채 추가한다([01 설치 안내 2.2절](Model/01_RobotLab_SAC_Curriculum/실물_실습안내.md)의 방법 B).
 
 ```bash
 cd ~/robotlab-field
-/usr/bin/python3 -m venv --system-site-packages ~/robotlab-field/policy-env
-source ~/robotlab-field/policy-env/bin/activate
-python -m pip install torch==2.9.1 --index-url https://download.pytorch.org/whl/cpu
-python -m pip install -r 01/requirements-robot.txt -r 02/requirements-robot.txt
-python -c 'import rclpy, mujoco, torch, stable_baselines3; print(mujoco.__version__)'
-deactivate
+test -f venv/bin/activate || echo '먼저 yolo/docs/week7_practice.md 1절로 ~/robotlab-field/venv를 만든다'
+source venv/bin/activate
+python -c 'from importlib.metadata import version as v; print("torch===" + v("torch")); print("torchvision===" + v("torchvision"))' > venv/torch-constraint.txt
+python -m pip install -c venv/torch-constraint.txt -r 01/requirements-robot-torch24.txt -r 02/requirements-robot-torch24.txt
+python -c 'import rclpy, cv2, torch, ultralytics, mujoco, stable_baselines3; print(torch.cuda.is_available(), ultralytics.__version__, mujoco.__version__)'
 ```
 
-**2-2. 카메라 환경.** 바로 위에서 MuJoCo 버전이 출력되면, 같은 Jetson에서 비전 폴더로 이동한다. 입력할 경로는 수업에서 Ultralytics를 설치한 가상환경이다. 어느 환경인지 모르면 `find "$HOME" -path '*/bin/activate' -print`로 후보를 확인한다. 입력하는 것은 끝의 `/bin/activate`를 뺀 폴더 경로다.
+**2-2. 카메라 패키지.** 바로 위에서 `True 8.3.253 3.11.0`이 출력되면 같은 터미널에서 비전 패키지를 빌드한다.
 
 ```bash
 cd ~/robotlab-field/vision
-IFS= read -r -p '이 Jetson의 YOLO 가상환경 폴더 절대 경로: ' vision_env
-test -f "$vision_env/bin/activate" && source "$vision_env/bin/activate"
-python -c 'import rclpy, cv2, ultralytics; print(ultralytics.__version__)'
 colcon build --base-paths yolo_vision cube_vision --symlink-install --packages-select yolo_vision cube_vision
 source install/setup.bash
 ros2 pkg prefix cube_vision                       # 이번 vision/install 아래 경로
+deactivate
 ```
 
 **2-3. 팔 드라이버.** 같은 Jetson에서 저장소의 `so101_driver`(수업 6주차 `week06_ee_control`의 드라이버 부분)를 빌드한다. 가상환경 없이 ROS 환경만 적용한 터미널에서 실행한다.
@@ -124,7 +121,7 @@ source install/setup.bash
 ros2 pkg prefix so101_driver                      # ~/robotlab-field/driver/install/so101_driver
 ```
 
-정상 출력은 MuJoCo 3.11.0, Ultralytics 8.3.253, colcon 패키지 완료(비전 두 개, 드라이버 한 개)다. 수업용 비전 가상환경이 없거나 import가 실패하면 [수업 비전 환경 설치](yolo/docs/week7_practice.md)의 Python 패키지 설치 절차를 먼저 마친다. Jetson NVIDIA torch를 재사용하는 대안은 [01 설치 안내 2.2절](Model/01_RobotLab_SAC_Curriculum/실물_실습안내.md)에 있다.
+정상 출력은 colcon 패키지 완료(비전 두 개, 드라이버 한 개)다. import가 실패하면 [비전 환경 설치](yolo/docs/week7_practice.md) 1절의 Python 패키지 설치를 먼저 마친다.
 
 ## 3. 같은 카메라 설치에서 보정
 
@@ -132,8 +129,7 @@ ros2 pkg prefix so101_driver                      # ~/robotlab-field/driver/inst
 
 ```bash
 cd ~/robotlab-field/vision
-IFS= read -r -p '이 Jetson의 YOLO 가상환경 폴더 절대 경로: ' vision_env
-test -f "$vision_env/bin/activate" && source "$vision_env/bin/activate"
+source ~/robotlab-field/venv/bin/activate
 python cube_calibrate.py                          # 안내된 작업판 8점에서 큐브 중심을 맞추고 Space
 python cube_calibrate.py --check                  # 별도 실측점에 놓고 XY·yaw 대조, 확인 후 종료
 ```
@@ -146,8 +142,7 @@ A~D는 **같은 Jetson 계정에서 별도로 연 터미널**이다. PC에서 �
 
 ```bash
 cd ~/robotlab-field/vision
-IFS= read -r -p '이 Jetson의 YOLO 가상환경 폴더 절대 경로: ' vision_env
-test -f "$vision_env/bin/activate" && source "$vision_env/bin/activate"
+source ~/robotlab-field/venv/bin/activate
 source install/setup.bash
 ros2 launch cube_vision cube_vision.launch.py python_executable:="$(command -v python3)" config_path:="$PWD/yolo_vision/config/vision.yaml" model_path:="$PWD/yolo_vision/models/vision_pose_best.pt" cube_config_path:="$PWD/cube_vision/config/cube_pose.yaml" calibration_path:="$PWD/cube_vision/config/top_camera_calibration.yaml"
 ```
@@ -160,7 +155,7 @@ ros2 launch cube_vision cube_vision.launch.py python_executable:="$(command -v p
 source ~/robotlab-field/driver/install/setup.bash
 ros2 pkg prefix so101_driver                      # 설치 경로가 출력된 뒤 아래로 진행
 cd ~/robotlab-field/01
-source ~/robotlab-field/policy-env/bin/activate
+source ~/robotlab-field/venv/bin/activate
 python -m pick_place.arm_driver_load              # 관절각과 그리퍼 부하 발행
 ```
 
@@ -191,7 +186,7 @@ SSH는 되는데 WSL에서 토픽이 보이지 않으면 먼저 Jetson C에서 �
 ## 7. 터미널 D · 모델 하나 선택 후 미리보기
 
 ```bash
-source ~/robotlab-field/policy-env/bin/activate
+source ~/robotlab-field/venv/bin/activate
 read -r -p '정책 번호 (01 또는 02): ' model
 case "$model" in 01) policy=policies/asym_s13_v4l_policy_best.zip ;; 02) policy=policies/policy_z12_router90.zip ;; *) echo '01 또는 02를 입력하세요';; esac
 cd "$HOME/robotlab-field/$model" && test -f "$policy" && python -m pick_place.ros_node --ros-args --params-file robot_params.yaml -p policy:="$policy" -p dry_run:=true

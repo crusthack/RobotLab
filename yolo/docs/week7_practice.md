@@ -1,6 +1,6 @@
 # [7주차] 컴퓨터 비전과 머신러닝 입문 — 실습 안내서
 
-이 문서는 수업 원본의 `week07_vision_control`을 설명한다. 이 저장소에서는 같은 패키지를 `yolo/yolo_vision`으로 이름만 바꿨으므로, 명령의 `week07_vision_control`은 `yolo_vision`으로 읽는다. 현재 저장소에서 사용하는 클래스·파일명·ROS 토픽은 [cube_vision 프로젝트 안내](../README.md)를 따른다.
+이 문서는 수업 7주차 실습 안내서를 이 저장소 구조에 맞춘 것이다. 수업의 `~/robotlab-field/vision`은 `~/robotlab-field/vision`, `~/robotlab-field/venv`는 카메라·정책 공용 `~/robotlab-field/venv`, 패키지 `yolo_vision`은 `yolo_vision`이다. 현재 저장소에서 사용하는 클래스·파일명·ROS 토픽은 [cube_vision 프로젝트 안내](../README.md)를 따른다.
 
 
 > 큐브 두 개와 tip의 정답을 직접 만들고, Jetson GPU로 지도학습한 뒤 새로운 장면에서 확인한다.
@@ -10,21 +10,21 @@
 
 ### 1.1 실행 폴더와 Python 환경
 
-배포 폴더와 실행 폴더를 구분한다. 실제 작업은 Jetson의 `~/week7`에서 수행한다.
-가상환경은 각 계정의 `~/week7/.venv`를 사용한다.
+배포 폴더와 실행 폴더를 구분한다. 실제 작업은 Jetson의 `~/robotlab-field/vision`에서 수행한다.
+가상환경은 각 계정의 `~/robotlab-field/venv`를 사용한다.
 
 ```bash
-mkdir -p ~/week7
-test -f ~/week7/.venv/pyvenv.cfg || python3 -m venv --system-site-packages ~/week7/.venv
+mkdir -p ~/robotlab-field/vision
+test -f ~/robotlab-field/venv/pyvenv.cfg || python3 -m venv --system-site-packages ~/robotlab-field/venv
 ```
 
 매번 새 터미널을 열 때 다음과 같이 환경을 적용한다.
 
 ```bash
-cd ~/week7
-export WEEK7_DIR="$PWD"
+cd ~/robotlab-field/vision
+export VISION_DIR="$PWD"
 source ~/ros2_base/install/setup.bash
-source ~/week7/.venv/bin/activate
+source ~/robotlab-field/venv/bin/activate
 export PYTHONDONTWRITEBYTECODE=1
 
 command -v python3
@@ -32,7 +32,7 @@ command -v colcon
 python3 -m pip --version
 ```
 
-Python과 pip 경로는 자기 계정의 `~/week7/.venv/` 아래여야 한다.
+Python과 pip 경로는 자기 계정의 `~/robotlab-field/venv/` 아래여야 한다.
 
 ### Python 패키지 설치
 
@@ -42,9 +42,9 @@ Python과 pip 경로는 자기 계정의 `~/week7/.venv/` 아래여야 한다.
 기존 NVIDIA torch·NumPy·시스템 OpenCV는 유지한다.
 
 ```bash
-cd ~/week7
+cd ~/robotlab-field/vision
 source ~/ros2_base/install/setup.bash
-source ~/week7/.venv/bin/activate
+source ~/robotlab-field/venv/bin/activate
 
 # 기존 GPU 패키지 버전을 고정한다.
 python3 - <<'PY'
@@ -75,8 +75,8 @@ export PATH="$CUDA_HOME/bin:$PATH"
 command -v git
 command -v g++
 test -x "$CUDA_HOME/bin/nvcc"
-mkdir -p ~/week7/build
-VISION_BUILD_DIR=$(mktemp -d "$HOME/week7/build/torchvision-0.19.0.XXXXXX")
+mkdir -p ~/robotlab-field/build
+VISION_BUILD_DIR=$(mktemp -d "$HOME/robotlab-field/build/torchvision-0.19.0.XXXXXX")
 git clone --depth 1 --branch v0.19.0 https://github.com/pytorch/vision.git "$VISION_BUILD_DIR"
 cd "$VISION_BUILD_DIR"
 FORCE_CUDA=1 MAX_JOBS=2 BUILD_VERSION=0.19.0 \
@@ -166,37 +166,28 @@ echo "$DISPLAY"
 
 ## 2. 완성 제공 파일 복사
 
-### 2.1 source_code 내용물 전체 복사
+### 2.1 실습 파일 복사
 
-`source_code`에는 빌드 전 ROS 2 패키지 구조가 완성되어 있다.
-`source_code` 안의 파일과 `week07_vision_control` 폴더를 전부 `~/week7`에 복사한다.
-`~/week7/source_code`가 아니라 아래 트리처럼 `~/week7/week07_vision_control`이 되도록 배치한다.
-패키지를 별도로 생성하거나 파일을 하나씩 재배치할 필요는 없다.
-
-배포자료가 `~/Desktop/7주차/7주차 제공파일`에 있으면 다음 명령으로 복사한다.
+`~/robotlab-field/vision`의 파일은 [ONESHOT](../../ONESHOT.md) 1절이 저장소의 `yolo/`를 복사해 만든다. 패키지를 별도로 생성하거나 파일을 하나씩 재배치할 필요는 없다.
 
 ```bash
-mkdir -p ~/week7
-cp -a "$HOME/Desktop/7주차/7주차 제공파일/source_code/." "$HOME/week7/"
-cd ~/week7
+cd ~/robotlab-field/vision
+ls yolo_vision cube_vision yolo_dataset_tool.py
 ```
-
-다른 경로에서 배포자료를 받았다면 파일 관리자에서 `source_code`의 내용물을 모두 복사해도 된다.
 
 ### 2.2 실행 구조 확인
 
-복사 후 실행 폴더는 다음 구조이다. `.venv`와 `week7-constraints.txt`는 1절에서 생성한 항목이다.
+복사 후 실행 폴더는 다음 구조이다. `week7-constraints.txt`는 1절에서 생성한 항목이고, 가상환경은 한 단계 위의 `~/robotlab-field/venv`에 있다.
 
 ```text
-~/week7/
-├── .venv/
+~/robotlab-field/vision/
 ├── week7-constraints.txt
 ├── yolo_dataset_tool.py
 ├── yolo_finetune.py
 ├── yolo_pose_live.py
 ├── yolo11n-pose.pt
 ├── requirements-training.txt
-└── week07_vision_control/
+└── yolo_vision/
     ├── config/
     │   └── vision.yaml
     ├── launch/
@@ -204,8 +195,8 @@ cd ~/week7
     ├── models/
     │   └── README.md
     ├── resource/
-    │   └── week07_vision_control
-    ├── week07_vision_control/
+    │   └── yolo_vision
+    ├── yolo_vision/
     │   ├── __init__.py
     │   ├── vision_common.py
     │   ├── top_camera_publisher.py
@@ -230,7 +221,7 @@ python3 yolo_pose_live.py --help
 
 ## 3. 큐브 색과 tip 기준 설정
 
-`week07_vision_control/config/vision.yaml`의 description을 촬영 전에 수정한다.
+`yolo_vision/config/vision.yaml`의 description을 촬영 전에 수정한다.
 이름·순서는 기본값을 유지하고 실제 팀의 색과 물리적 기준점을 기록한다.
 
 ```yaml
@@ -371,8 +362,8 @@ python3 yolo_finetune.py --name week7_small --batch 2 --workers 0
 ### 6.3 결과 파일
 
 ```bash
-ls -l week07_vision_control/models/vision_pose_best.pt
-cat week07_vision_control/models/vision_pose_best.vision.json
+ls -l yolo_vision/models/vision_pose_best.pt
+cat yolo_vision/models/vision_pose_best.vision.json
 ```
 
 최적 모델의 사본과 클래스·점 기준·영상 크기 기록이 있어야 한다.
@@ -428,20 +419,20 @@ Q 또는 Esc로 종료하고 카메라가 해제된 뒤 ROS 확인으로 넘어�
 코드 빈칸이나 등록 함수를 작성하는 과제는 없다.
 
 ```bash
-cd "$WEEK7_DIR"
+cd "$VISION_DIR"
 source ~/ros2_base/install/setup.bash
-source ~/week7/.venv/bin/activate
-colcon build --base-paths week07_vision_control \
-  --symlink-install --packages-select week07_vision_control
+source ~/robotlab-field/venv/bin/activate
+colcon build --base-paths yolo_vision \
+  --symlink-install --packages-select yolo_vision
 source install/setup.bash
-ros2 pkg executables week07_vision_control
+ros2 pkg executables yolo_vision
 ```
 
 `1 package finished`와 두 실행 파일이 출력되어야 한다.
 
 ```text
-week07_vision_control top_camera_publisher
-week07_vision_control yolo_object_detector
+yolo_vision top_camera_publisher
+yolo_vision yolo_object_detector
 ```
 
 학습 모델과 .vision.json이 models 안에 있는 상태에서 빌드한다.
@@ -452,7 +443,7 @@ week07_vision_control yolo_object_detector
 가상환경을 활성화한 터미널에서 실행한다.
 
 ```bash
-ros2 launch week07_vision_control object_detection.launch.py \
+ros2 launch yolo_vision object_detection.launch.py \
   python_executable:="$(command -v python3)"
 ```
 
@@ -469,8 +460,8 @@ Launch 터미널에서 약 2초마다 `Detected: cube1, cube2, tip`처럼
 
 ```bash
 source ~/ros2_base/install/setup.bash
-cd ~/week7
-source ~/week7/.venv/bin/activate
+cd ~/robotlab-field/vision
+source ~/robotlab-field/venv/bin/activate
 source install/setup.bash
 ros2 node list
 ros2 topic info /top_cam --verbose
@@ -566,7 +557,7 @@ raw 데이터·학습 모델·runs는 실습 결과이므로 임시 파일처럼
 | 학습 | --data, --weights, --name, --epochs, --batch, --workers, --device, --amp/--no-amp |
 | 모니터 | --model, --source, --sensor-id, --device, --confidence, --keypoint-confidence |
 
-설정 안의 상대 경로는 세 도구가 있는 ~/week7 기준이다.
+설정 안의 상대 경로는 세 도구가 있는 ~/robotlab-field/vision 기준이다.
 --config 파일 위치를 바꾸어도 이 기준은 같다.
 CLI에서 상대 경로를 직접 지정하면 현재 터미널 위치가 기준이다.
 다른 장치로 옮긴 데이터는 대응 설정의 --prepare-only로 경로를 갱신한다.
@@ -574,8 +565,8 @@ CLI에서 상대 경로를 직접 지정하면 현재 터미널 위치가 기준
 ### 12.2 클래스 추가 예시
 
 ```bash
-cd ~/week7
-cp week07_vision_control/config/vision.yaml project.yaml
+cd ~/robotlab-field/vision
+cp yolo_vision/config/vision.yaml project.yaml
 ```
 
 project.yaml의 classes 목록 끝에 다음 항목을 추가한다.
@@ -598,7 +589,7 @@ paths:
   dataset: datasets/team_project
   weights: yolo11n-pose.pt
   runs: runs
-  model: week07_vision_control/models/team_project.pt
+  model: yolo_vision/models/team_project.pt
 ```
 
 ```bash
@@ -614,10 +605,10 @@ python3 yolo_pose_live.py --config project.yaml
 빌드·setup 적용 후 ROS에도 같은 설정과 모델을 지정한다.
 
 ```bash
-ros2 launch week07_vision_control object_detection.launch.py \
+ros2 launch yolo_vision object_detection.launch.py \
   python_executable:="$(command -v python3)" \
-  config_path:="$WEEK7_DIR/project.yaml" \
-  model_path:="$WEEK7_DIR/week07_vision_control/models/team_project.pt"
+  config_path:="$VISION_DIR/project.yaml" \
+  model_path:="$VISION_DIR/yolo_vision/models/team_project.pt"
 ```
 
 /vision/tool_marker/pixel, detected, confidence, bbox가 추가되어야 한다.

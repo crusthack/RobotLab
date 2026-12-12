@@ -1,6 +1,6 @@
 # [7주차] 컴퓨터 비전과 머신러닝 입문 — 수업 내용
 
-이 문서는 수업 원본의 `week07_vision_control`을 설명한다. 이 저장소에서는 같은 패키지를 `yolo/yolo_vision`으로 이름만 바꿨으므로, 명령의 `week07_vision_control`은 `yolo_vision`으로 읽는다. 현재 저장소에서 사용하는 클래스·파일명·ROS 토픽은 [cube_vision 프로젝트 안내](../README.md)를 따른다.
+이 문서는 수업 7주차 강의 자료를 이 저장소 구조에 맞춘 것이다. 수업의 패키지 `week07_vision_control`은 이 저장소의 `yolo/yolo_vision`이다. 현재 저장소에서 사용하는 클래스·파일명·ROS 토픽은 [cube_vision 프로젝트 안내](../README.md)를 따른다.
 
 
 > 지도학습으로 객체 검출 모델을 만들고, 새로운 영상에서 결과를 확인한다.

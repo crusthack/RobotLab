@@ -179,14 +179,13 @@ MUJOCO_GL=egl python -m pick_place.record_video --policy outputs/asym_s13/policy
 
 #### ROS와 YOLO를 포함한 시뮬레이션
 
-이 선택 시험은 ROS와 비전 패키지가 설치된 Jetson의 01 배포 폴더에서 실행한다. 실물 드라이버와 격리된 ROS 도메인을 사용한다. ONESHOT에서 만든 정책 가상환경을 활성화하고 실제 설치 경로를 입력한다.
+이 선택 시험은 ROS와 비전 패키지가 설치된 Jetson의 01 배포 폴더에서 실행한다. 실물 드라이버와 격리된 ROS 도메인을 사용한다. ONESHOT 2-1에서 만든 카메라·정책 공용 가상환경을 활성화하고 ROS 설치 경로를 입력한다.
 
 ```bash
 cd ~/robotlab-field/01
-source ../policy-env/bin/activate
+source ../venv/bin/activate
 IFS= read -r -p 'ROS 기본 setup.bash 절대 경로: ' ros_setup
-IFS= read -r -p 'YOLO 가상환경 폴더 절대 경로: ' vision_env
-python -m pick_place.yolo_integration --policy policies/asym_s13_v4l_policy_best.zip --ros-setup "$ros_setup" --yolo-dir "$HOME/robotlab-field/vision" --vision-python "$vision_env/bin/python3" --seeds 0-9  # 렌더링 영상에서 YOLO 검출부터 학생 제어까지 평가
+python -m pick_place.yolo_integration --policy policies/asym_s13_v4l_policy_best.zip --ros-setup "$ros_setup" --yolo-dir "$HOME/robotlab-field/vision" --vision-python "$HOME/robotlab-field/venv/bin/python3" --seeds 0-9  # 렌더링 영상에서 YOLO 검출부터 학생 제어까지 평가
 ```
 
 Jetson에서 `asym_s13_v1` policy_best로 시드 0–9를 돌린 결과(2026-12-09, 회차당 1회라 표본이 작다):

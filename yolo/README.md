@@ -65,12 +65,11 @@ yolo/                          # ONESHOT이 Jetson의 ~/robotlab-field/vision �
 
 ## 순서
 
-아래 명령은 ONESHOT 1절에서 파일을 복사한 Jetson에서 실행한다. 수업 자료의 `~/week7`은 수업용 작업 위치다. 이번 실습 파일과 가상환경은 각각 다음과 같이 연다.
+아래 명령은 ONESHOT 1절에서 파일을 복사한 Jetson에서 실행한다. 이번 실습 파일과 가상환경은 각각 다음과 같이 연다.
 
 ```bash
 cd ~/robotlab-field/vision
-IFS= read -r -p '수업용 YOLO 가상환경의 절대 경로: ' vision_env
-source "$vision_env/bin/activate"
+source ~/robotlab-field/venv/bin/activate
 ls -lh yolo_vision/models/vision_pose_best.{pt,vision.json}
 ```
 

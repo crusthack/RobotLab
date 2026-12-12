@@ -41,7 +41,7 @@ if [[ -z "${YOLO_DIR}" ]]; then
     done
 fi
 if [[ -z "${YOLO_VENV}" ]]; then
-    for v in "${YOLO_DIR:-/nonexistent}/.venv" "$HOME/week7/.venv"; do
+    for v in "$HOME/robotlab-field/venv" "${YOLO_DIR:-/nonexistent}/.venv"; do
         [[ -f "$v/bin/activate" ]] && YOLO_VENV="$v" && break
     done
 fi
