@@ -74,14 +74,20 @@ class RuntimeConfig:
 
 class PolicyRuntime:
     def __init__(self, policy_path: str | Path, config_path: Optional[str | Path] = None,
-                 policy=None, runtime_config: Optional[RuntimeConfig] = None) -> None:
+                 policy=None, runtime_config: Optional[RuntimeConfig] = None,
+                 sag_comp_gain: float = 0.0, sag_comp_max_rad: float = 0.0) -> None:
         """policy: 이미 불러온 SAC 모델 (테스트용). 없으면 policy_path에서 불러온다."""
         self.full_config = load_config(config_path)
         task = self.full_config["task"]
         self.task = task
         self.scene = Scene(project_directory() / "models" / task["model_file"], surface_z=task["surface_z_m"])
         self.scene.place_cube(np.asarray(PARKED_CUBE_XY), 0.0)
-        self.controller = ArmController(self.scene, ControlConfig.from_config(task))
+        control = ControlConfig.from_config(task)
+        if sag_comp_gain or sag_comp_max_rad:               # 실물 처짐 보정 (ControlConfig 설명 참고)
+            if not (0.0 <= sag_comp_gain <= 1.0) or not (0.0 <= sag_comp_max_rad <= 0.2):
+                raise ValueError("sag_comp_gain must be in [0, 1] and sag_comp_max_rad in [0, 0.2]")
+            control.sag_comp_gain, control.sag_comp_max_rad = float(sag_comp_gain), float(sag_comp_max_rad)
+        self.controller = ArmController(self.scene, control)
         perception = PerceptionConfig.from_config(task)
         self.tracker = CubeTracker(task["surface_z_m"], float(self.scene.cube_half[2]))
         self.observations = ObservationBuilder(self.scene.joint_range, task["workspace"], task["goal"]["center_xy"],

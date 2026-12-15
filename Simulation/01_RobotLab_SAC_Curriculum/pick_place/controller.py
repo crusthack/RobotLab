@@ -67,6 +67,13 @@ class ControlConfig:
     # 따로 늦추지 않으므로 시뮬레이션과 실물의 움직임이 같아진다. None이면 제한 없음 (asym_s13_v1까지).
     max_joint_speed_rad_s: np.ndarray | None = None
     frame_skip: int = 25
+    # 처짐 보정 (실물용, 0이면 끔 = 시뮬레이션·학습과 같음. 02에서 옮김).
+    # 실물 서보는 중력·데드밴드 때문에 목표에 몇 도 못 미친 채 멈춘다. 정책은 측정 위치 + 몇 mm를
+    # 목표로 주므로 이 오차보다 작은 이동은 일어나지 않는다. 관절(pan·lift·elbow·wrist_flex)마다
+    # (직전 IK 목표 - 측정값)을 sag_comp_gain 비율로 적분해 명령에 더한다.
+    # 적분값은 ±sag_comp_max_rad로 자른다 (바닥·큐브에 막혔을 때 미는 힘의 상한).
+    sag_comp_gain: float = 0.0
+    sag_comp_max_rad: float = 0.0
 
     @classmethod
     def from_config(cls, task: dict) -> "ControlConfig":
@@ -92,6 +99,8 @@ class ControlConfig:
             max_joint_speed_rad_s=(None if control.get("max_joint_speed_rad_s") is None
                                    else np.asarray(control["max_joint_speed_rad_s"], dtype=np.float64)),
             frame_skip=int(control["frame_skip"]),
+            sag_comp_gain=float(control.get("sag_comp_gain", 0.0)),
+            sag_comp_max_rad=float(control.get("sag_comp_max_rad", 0.0)),
         )
 
 
@@ -101,6 +110,7 @@ class ControlInfo:
     ik_error: float = 0.0
     ik_rejected: bool = False
     gripper_close_command: bool = False
+    joint_bias: np.ndarray = field(default_factory=lambda: np.zeros(4))   # 처짐 보정값 (IK 관절 순서, rad)
 
 
 class ArmController:
@@ -128,7 +138,9 @@ class ArmController:
         if speed is not None and np.shape(speed) != (6,):
             raise ValueError("max_joint_speed_rad_s must have 6 values (shoulder_pan … gripper)")
         self.max_step_rad = np.full(6, np.inf) if speed is None else np.asarray(speed, dtype=np.float64) * period
-        self._ik_targets = np.zeros(len(IK_JOINTS))      # 직전에 보낸 IK 관절 목표 (속도 제한 기준)
+        self._ik_targets = np.zeros(len(IK_JOINTS))      # 직전 IK 관절 목표 (속도 제한 기준, 처짐 보정 제외)
+        self._joint_bias = np.zeros(len(IK_JOINTS))      # 처짐 보정 적분값
+        self._ik_command = np.zeros(len(IK_JOINTS))      # 직전에 보낸 명령 (IK 목표 + 처짐 보정)
 
     # ------------------------------------------------------------- geometry
     def _gripper_axes(self) -> tuple[np.ndarray, np.ndarray]:
@@ -227,6 +239,8 @@ class ArmController:
         self.gripper_ctrl = self.cfg.gripper_closed_rad if closed else float(qpos[GRIPPER])
         self.roll_target = float(qpos[WRIST_ROLL])
         self._ik_targets = np.asarray(qpos, dtype=np.float64)[list(IK_JOINTS)].copy()
+        self._joint_bias = np.zeros(len(IK_JOINTS))
+        self._ik_command = self._ik_targets.copy()
         self.close_command = bool(closed)
         self._grasp_steps = 0
         self._grasped = bool(grasped)
@@ -256,6 +270,9 @@ class ArmController:
         target = np.clip(current + action[:3] * cfg.action_scale_m, cfg.workspace_low, cfg.workspace_high)
         info.target_xyz = target
         joints_now = s.data.qpos[self._ik_qpos].copy()
+        if cfg.sag_comp_gain > 0.0:
+            self._joint_bias = np.clip(self._joint_bias + cfg.sag_comp_gain * (self._ik_targets - joints_now),
+                                       -cfg.sag_comp_max_rad, cfg.sag_comp_max_rad)
         accepted = joints_now
         info.ik_rejected, info.ik_error = True, float("inf")
         for scale in (1.0, 0.5, 0.25, 0.125):
@@ -271,7 +288,13 @@ class ArmController:
         limit = self.max_step_rad[list(IK_JOINTS)]
         accepted = np.clip(accepted, self._ik_targets - limit, self._ik_targets + limit)
         self._ik_targets = accepted.copy()
-        s.data.ctrl[s.actuator_ids[list(IK_JOINTS)]] = accepted
+        command = accepted
+        if cfg.sag_comp_gain > 0.0:         # 보정을 더한 명령도 드라이버 속도 제한 안에서만 바꾼다
+            info.joint_bias = self._joint_bias.copy()
+            command = np.clip(accepted + self._joint_bias, self._ik_command - limit, self._ik_command + limit)
+            command = np.clip(command, self._ik_range[:, 0], self._ik_range[:, 1])
+        self._ik_command = command.copy()
+        s.data.ctrl[s.actuator_ids[list(IK_JOINTS)]] = command
         s.data.ctrl[s.actuator_ids[WRIST_ROLL]] = self.roll_target
         s.data.ctrl[s.actuator_ids[GRIPPER]] = self.gripper_ctrl
         return info
