@@ -1,4 +1,4 @@
-# Jetson에서 큐브 한 번 옮기기 · 01 / 02
+# Jetson에서 큐브 한 번 옮기기 · 01~05
 
 처음이면 0~3절을 마친다. **같은 설치에서 다시 실행할 때는 4절부터** 시작한다. 카메라를 옮기거나 모델을 바꿨으면 3절부터 확인한다. 기본 YOLO와 정책 ZIP은 저장소에 있다. 사진 수집·재학습은 선택이다.
 
@@ -29,6 +29,8 @@ ssh -o ConnectTimeout=5 "$jetson"
 ```
 
 ## 1. Jetson에 저장소 준비
+
+03~05가 원격에 반영되기 전에는 **방법 B**로 해당 폴더가 있는 작업 사본을 전달한다.
 
 이미 `~/RobotLab`에 이번 버전이 있다면 복사를 건너뛴다. 다른 버전이 있다면 먼저 로컬 수정, 원본 사진·라벨, 학습된 `.pt`와 같은 이름의 `.vision.json`, 카메라 보정과 `robot_params.yaml`을 백업한다. 아래 두 방법 중 **하나만** 쓴다.
 
@@ -68,7 +70,7 @@ python3 -c 'import rclpy, cv_bridge, cv2, torch; print(torch.__version__, torch.
 | `base` | 기본 ROS만 적용하고 `~/RobotLab`으로 이동. 설치·빌드용 새 창과 정지 명령에서 사용 |
 | `python` | 기본 ROS + `~/RobotLab/.venv/bin/activate`, 저장소 루트 |
 | `yolo` / `vision` | 공용 Python으로 `yolo/` 이동. `vision`은 `yolo/install/local_setup.bash`도 적용 |
-| `01` / `02` | 공용 Python + `driver/install/local_setup.bash`, 해당 실행 폴더로 이동하고 `$policy` 선택 |
+| `01`~`05` | 공용 Python + `driver/install/local_setup.bash`, 해당 실행 폴더로 이동하고 `$policy` 선택 |
 | `check` | 공용 Python + 두 패키지의 `local_setup.bash`, 저장소 루트 |
 
 ## 2. 최초 설치와 빌드
@@ -119,6 +121,8 @@ ros2 pkg prefix so101_driver
 출력 경로가 각각 `~/RobotLab/yolo/install`과 `~/RobotLab/driver/install` 아래인지 확인한다. 저장소를 옮겼다면 그 위치에서 가상환경과 두 빌드를 새로 만든다.
 
 ### 2-4. 02를 쓸 때만 12 mm 실행 폴더 준비
+
+**03~05는 아래 복사를 건너뛴다.** 03은 G25-645, 04는 G25-1448, 05는 G24-2129다. 12 mm 설정과 정책이 각 Model 폴더에 있다. 세 모델은 시뮬레이션과 센서 재생으로 검사했다. 3절 카메라 보정과 6~7절 관절 점검·미리보기를 실제 장비에서 다시 수행한다.
 
 01은 `Model/01_RobotLab_SAC_Curriculum`에서 바로 실행한다. 02는 기본 모델의 메시와 관측 설정을 보존한 채 `candidates/z12`의 설정·작업판·정책을 `outputs/02`에 겹쳐 복사한다. `robot_params.yaml`은 02 원본에 연결한다. 02 코드를 갱신했으면 실행 중인 노드를 종료한 뒤 이 블록을 다시 실행한다. `outputs/02` 안의 배포 파일은 덮어쓴다.
 
@@ -177,7 +181,7 @@ env -u DISPLAY ros2 launch cube_vision cube_vision.launch.py \
 
 ## 5. 터미널 B · 팔 드라이버 계속 실행
 
-**시작과 종료 때 토크가 풀리므로 팔이 처지지 않게 지지한다.** 01과 02 모두 이 드라이버 하나만 켠다.
+**시작과 종료 때 토크가 풀리므로 팔이 처지지 않게 지지한다.** 01~05 모두 이 드라이버 하나만 켠다.
 
 ```bash
 source ~/RobotLab/field_setup.bash 01 &&
@@ -201,7 +205,7 @@ source ~/RobotLab/field_setup.bash check &&
 - `/joint_states` 발행자는 한 개이고 `name`, `position`, `effort`가 각각 6개여야 한다. `/joint_targets`의 구독 형식은 `sensor_msgs/msg/JointState`다.
 - 응답이 없거나 부하 읽기 실패가 반복되면 아래 단계로 넘어가지 않는다. [카메라·드라이버 진단](Doc/현장실행.md)을 참고한다.
 
-처음 쓰는 팔은 [관절 점검 4~5절](Model/01_RobotLab_SAC_Curriculum/실물_운용_가이드.md)에서 부호·영점·부하·준비 자세를 확인한다. 02를 쓸 때는 아래 명령으로 두 모델의 `robot_params.yaml`을 대조한다. 01에서 보정한 값은 02에 자동 반영되지 않는다. 각 파일에 해당 팔에서 검증한 값이 있는지 확인한다.
+처음 쓰는 팔은 [관절 점검 4~5절](Model/01_RobotLab_SAC_Curriculum/실물_운용_가이드.md)에서 부호·영점·부하·준비 자세를 확인한다. 02~05를 쓸 때는 아래 예시에서 두 번째 경로를 선택한 Model 폴더로 바꿔 `robot_params.yaml`을 대조한다. 보정값은 폴더 사이에 자동 반영되지 않는다. 각 파일에 해당 팔에서 검증한 값이 있는지 확인한다.
 
 ```bash
 source ~/RobotLab/field_setup.bash check &&
@@ -210,15 +214,15 @@ diff -u Model/01_RobotLab_SAC_Curriculum/robot_params.yaml Model/02_RobotLab_SAC
 
 ## 7. 무구동 미리보기
 
-**D**에서 01 또는 02를 선택한다. D의 정책은 계속 실행해 둔다. 토크는 해제한 상태로 유지한다.
+**D**에서 01~05 중 하나를 선택한다. D의 정책은 계속 실행해 둔다. 토크는 해제한 상태로 유지한다.
 
 ```bash
-read -r -p '정책 번호 (01 또는 02) ' model &&
+read -r -p '정책 번호 (01~05) ' model &&
 case "$model" in
-  01|02) source ~/RobotLab/field_setup.bash "$model" &&
+  01|02|03|04|05) source ~/RobotLab/field_setup.bash "$model" &&
          python -m pick_place.ros_node --ros-args --params-file robot_params.yaml \
            -p policy:="$policy" -p dry_run:=true ;;
-  *) echo '01 또는 02를 입력하세요.' ;;
+  *) echo '01~05 중 하나를 입력하세요.' ;;
 esac
 ```
 
@@ -248,12 +252,12 @@ source ~/RobotLab/field_setup.bash check &&
 **D**에서 미리보기와 같은 번호를 다시 선택한다. 이전 셸의 변수는 필요 없다.
 
 ```bash
-read -r -p '정책 번호 (01 또는 02) ' model &&
+read -r -p '정책 번호 (01~05) ' model &&
 case "$model" in
-  01|02) source ~/RobotLab/field_setup.bash "$model" &&
+  01|02|03|04|05) source ~/RobotLab/field_setup.bash "$model" &&
          python -m pick_place.ros_node --ros-args --params-file robot_params.yaml \
            -p policy:="$policy" -p dry_run:=false ;;
-  *) echo '01 또는 02를 입력하세요.' ;;
+  *) echo '01~05 중 하나를 입력하세요.' ;;
 esac
 ```
 

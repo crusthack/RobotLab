@@ -16,7 +16,7 @@ pwd && command -v python &&
 ros2 pkg prefix so101_driver && ros2 pkg prefix cube_vision
 ```
 
-[환경 설정 파일](field_setup.bash)의 인수는 터미널마다 다르다. 카메라는 `vision`, 드라이버는 `01`, 상태 확인은 `check`, 정책은 `01` 또는 `02`다. 카메라와 팔을 켜는 명령은 ONESHOT 4~8절에 있다.
+[환경 설정 파일](field_setup.bash)의 인수는 터미널마다 다르다. 카메라는 `vision`, 드라이버는 `01`, 상태 확인은 `check`, 정책은 `01`부터 `05`까지다. 카메라와 팔을 켜는 명령은 ONESHOT 4~8절에 있다.
 
 ## 처음 사용하는 순서
 
@@ -27,7 +27,7 @@ ros2 pkg prefix so101_driver && ros2 pkg prefix cube_vision
 | 실물 팔로 큐브 옮기기 | [ONESHOT](ONESHOT.md) **0절**에서 PC–Jetson 연결을 확인하고 1~8절 진행 | 선택한 정책의 관절 목표를 먼저 확인한 뒤 실물 한 회차 수행 |
 | 모델과 비전의 구현 이해하기 | [01 구현](Simulation/01_RobotLab_SAC_Curriculum/구현_가이드.md) · [02 구현](Simulation/02_RobotLab_SAC_Release/구현_가이드.md) · [YOLO 구현](yolo/구현_가이드.md) | 관측·행동·좌표 변환과 검증 방법을 코드에서 확인 |
 
-**모델을 고를 때** · MuJoCo는 팔과 큐브의 움직임·접촉을 계산하는 시뮬레이터다. 01·02는 그 안에서 학습한 두 가지 팔 제어 정책이다. 실물에서는 공통 YOLO 모델 한 개가 큐브를 검출하고, 카메라 보정 코드가 계산한 좌표를 선택한 팔 정책에 전달한다. 기존 정책으로 시뮬레이션 영상을 볼 때는 카메라 촬영과 YOLO 학습을 건너뛸 수 있다.
+**모델을 고를 때** · MuJoCo는 팔과 큐브의 움직임·접촉을 계산하는 시뮬레이터다. 01~05는 같은 작업을 수행하는 팔 제어 정책이다. 실물에서는 공통 YOLO 모델 한 개가 큐브를 검출하고, 카메라 보정 코드가 계산한 좌표를 선택한 팔 정책에 전달한다. 기존 정책으로 시뮬레이션 영상을 볼 때는 카메라 촬영과 YOLO 학습을 건너뛸 수 있다.
 
 ## 디렉터리
 
@@ -48,8 +48,15 @@ RobotLab/
 |---|---|---|
 | 01 · SAC Curriculum | 큐브의 실제 상태를 보는 교사를 학습하고, 카메라·서보 관측을 쓰는 학생에게 증류한 뒤 비대칭 SAC로 개선한다. 실물에는 학생 정책을 사용한다. | [학습](Simulation/01_RobotLab_SAC_Curriculum/README.md) · [배포](Model/01_RobotLab_SAC_Curriculum/README.md) |
 | 02 · SAC Release | 시연으로 초기화한 SAC를 학습하고 운반·놓기 동작을 개선한다. 최종 12 mm 버전은 회차 첫 관측으로 정책을 고르고 선택된 정책이 매 주기 행동을 출력한다. | [학습](Simulation/02_RobotLab_SAC_Release/README.md) · [배포](Model/02_RobotLab_SAC_Release/README.md) |
+| 03 · G25-645 | 종합 완주와 무재시도 성공 | [추가 학습](Simulation/03_RobotLab_G25_645/README.md) · [배포](Model/03_RobotLab_G25_645/README.md) · [결과](Doc/03_RobotLab_G25_645/README.md) |
+| 04 · G25-1448 | 수평 운반과 하강 경로 | [추가 학습](Simulation/04_RobotLab_G25_1448/README.md) · [배포](Model/04_RobotLab_G25_1448/README.md) · [결과](Doc/04_RobotLab_G25_1448/README.md) |
+| 05 · G24-2129 | 첫 파지 자세와 정밀 착지 | [추가 학습](Simulation/05_RobotLab_G24_2129/README.md) · [배포](Model/05_RobotLab_G24_2129/README.md) · [결과](Doc/05_RobotLab_G24_2129/README.md) |
+
+03~05는 기존 정책의 계수를 진화 전략으로 조정한 실험 후보이며, 실물 검증 전이다. [동일 조건 736회 비교](Doc/README.md)에서 결과를 확인한다.
 
 ## WSL에서 저장소 받기
+
+**03~05를 실행하려면** 세 폴더가 들어 있는 작업 사본을 사용한다. 원격에 반영되기 전에는 아래 clone으로 새 모델을 받을 수 없다. 이미 이 사본이 있으면 clone 단계를 건너뛴다.
 
 이 절부터는 **PC 시뮬레이션 전용**이다. Jetson의 ROS 환경과 분리한다. Ubuntu WSL의 Bash에서 처음 한 번 실행한다. 01·02 모델과 현장 실행 안내가 함께 있는 `kmwook03/RobotLab`의 `main` 브랜치를 사용한다.
 
@@ -69,20 +76,23 @@ ls Model Simulation ONESHOT.md  # 배포 모델·학습 소스·현장 안내 �
 
 ## 설치 · 배포 정책 평가 환경
 
-WSL에서 `01` 또는 `02`를 선택한다. 평가는 매번 새 폴더에서 실행한다. 02는 저장소에 보관된 원본 설정을 유지하면서 평가용 사본에 12 mm 설정과 정책을 함께 적용한다.
+WSL에서 `01`부터 `05` 중 하나를 선택한다. 평가는 매번 새 폴더에서 실행한다. 02는 저장소에 보관된 원본 설정을 유지하면서 평가용 사본에 12 mm 설정과 정책을 함께 적용한다.
 
 ```bash
 (
 set -e
 repo="$HOME/src/RobotLab"
-IFS= read -r -p '평가할 모델 번호 (01 또는 02): ' model
+IFS= read -r -p '평가할 모델 번호 (01~05): ' model
 mkdir -p "$repo/outputs"
 work=$(mktemp -d "$repo/outputs/eval_XXXXXXXX") || exit 1
 unset policy
 case "$model" in
   01) cp -a "$repo/Model/01_RobotLab_SAC_Curriculum/." "$work/" && policy=policies/asym_s13_v4l_policy_best.zip ;;
   02) cp -a "$repo/Model/02_RobotLab_SAC_Release/." "$work/" && cp -a "$work/candidates/z12/"{config,models,policies} "$work/" && policy=policies/policy_z12_router90.zip ;;
-  *) echo '모델 번호는 01 또는 02입니다. 이 블록을 다시 실행하세요.' ;;
+  03) cp -a "$repo/Model/03_RobotLab_G25_645/." "$work/" && policy=policies/policy_best.zip ;;
+  04) cp -a "$repo/Model/04_RobotLab_G25_1448/." "$work/" && policy=policies/policy_best.zip ;;
+  05) cp -a "$repo/Model/05_RobotLab_G24_2129/." "$work/" && policy=policies/policy_best.zip ;;
+  *) echo '모델 번호는 01~05입니다. 이 블록을 다시 실행하세요.' ;;
 esac
 test -f "$work/${policy:-}" && printf '%s\n' "$work" > "$repo/outputs/last_eval.txt" && echo "$work"
 )
@@ -114,6 +124,7 @@ work=$(cat "$HOME/src/RobotLab/outputs/last_eval.txt") &&
 cd "$work" && source .venv/bin/activate &&
 {
   policy=policies/asym_s13_v4l_policy_best.zip
+  if [[ -f policies/policy_best.zip && ! -f policies/asym_s13_v4l_policy_best.zip ]]; then policy=policies/policy_best.zip; fi
   if [[ -f policies/policy_z12_router90.zip ]]; then policy=policies/policy_z12_router90.zip; fi
   echo "$work / $policy"
   OMP_NUM_THREADS=1 python -m pick_place.evaluate --policy "$policy" --seeds 0-9 --output-dir outputs/check  # 기본 배치 10회의 성공과 종료 사유 기록
@@ -123,7 +134,7 @@ cd "$work" && source .venv/bin/activate &&
 }
 ```
 
-회차별 기록은 `outputs/check/evaluation_episodes.csv`, 영상은 `outputs/video/simulation.mp4`다. WSLg에서 평가를 실시간으로 보려면 평가 명령 끝에 `--preview`를 붙인다. 새 정책을 학습할 때는 모델별 Simulation 안내의 설치 단계부터 진행한다. 두 모델은 학습 진입점과 필요한 초기 가중치가 다르다.
+회차별 기록은 `outputs/check/evaluation_episodes.csv`, 영상은 `outputs/video/simulation.mp4`다. WSLg에서 평가를 실시간으로 보려면 평가 명령 끝에 `--preview`를 붙인다. 새 정책을 학습할 때는 모델별 Simulation 안내의 설치 단계부터 진행한다. 03~05는 Simulation의 공통 탐색 코드를 사용한다.
 
 ### 실패 회차를 영상과 대조하기
 
@@ -136,7 +147,7 @@ cd "$work" && source .venv/bin/activate &&
 | 시작 | 빈 그리퍼로 시작한다. 로봇 기준 큐브 중심 X 0.270~0.330 m, Y −0.060~+0.060 m, yaw −π~+π에서 시드별 배치를 생성한다. |
 | 제어 | 20 Hz로 정책을 호출한다. 손끝 XYZ 이동 한도는 한 주기에 각각 8, 8, 6 mm다. IK가 손끝 목표를 관절 목표로 변환한다. |
 | 01 행동 | 손끝 XYZ 이동, 손목 회전, 그리퍼 개폐의 5개 값. 학생은 최근 4주기의 관측을 사용한다. |
-| 02 행동 | 손끝 XYZ 이동과 그리퍼 개폐의 4개 값. 제어기가 큐브 방향에 손목을 맞춘다. 12 mm는 손끝 목표 Z의 하한이다. |
+| 02~05 행동 | 손끝 XYZ 이동과 그리퍼 개폐의 4개 값. 제어기가 큐브 방향에 손목을 맞춘다. 12 mm는 손끝 목표 Z의 하한이다. |
 | 목표 | 중심 (0.390, 0.000) m, 한 변 50 mm. 큐브 밑면 꼭짓점 네 개가 모두 안에 있어야 한다. |
 
 시뮬레이션 판정기는 양쪽 턱의 접촉, 밑면이 작업면에서 5 mm 이상 들린 상태, 목표까지 운반한 이력을 확인한다. 01은 운반 인정에 목표 위에서 밑면 15 mm 이상을 요구하고, 운반 전에 로봇이 닿은 채 15 mm 아래에서 큐브가 30 mm 넘게 움직이면 끌기(`cube_dragged`)로 실패 처리한다. 이후 그리퍼가 완전히 열려 접촉이 풀리고 큐브가 목표 안 작업면에 안정적으로 놓인 상태가 **2초 연속** 유지되어야 한다. 이 시간까지 포함한 회차 제한이 **30초(600스텝)**다. 영상에서 실패 원인을 확인할 때는 같은 시드의 CSV를 함께 본다. 목표 경계에 걸친 상태에서 기다리면 시간 초과로 끝날 수 있다.
