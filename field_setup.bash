@@ -43,7 +43,7 @@ _robotlab_setup() {
     case "$mode" in
         01) policy=policies/asym_s13_v4l_policy_best.zip ;;
         01v2) policy=../../Model/01v2_RobotLab_PPO/policies/ppo_s1_policy_final.zip ;;
-        01v3) policy=../../Model/01v3_RobotLab_PPO/policies/v3_ft_policy_final.zip ;;
+        01v3) policy=../../Model/01v3_RobotLab_PPO/policies/v3_release_policy_final.zip ;;
         02) policy=policies/policy_z12_router90.zip ;;
         03|04|05) policy=policies/policy_best.zip ;;
     esac

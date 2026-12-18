@@ -291,3 +291,26 @@ def test_release_penalties_only_after_letting_go():
 def test_friction_randomization_reaches_slippery_cubes():
     r = load_config()["task"]["randomization"]
     assert r["friction_scale"][0] <= 0.4
+
+
+def test_regrasp_penalty_after_letting_go():
+    from pick_place.reward import penalties
+    assert penalties(make_step(regrasp=True))["regrasp"] == pytest.approx(-0.5)
+    assert penalties(make_step())["regrasp"] == 0.0
+    env = PickPlaceEnv()
+    for seed in range(10):
+        _, start = env.reset(seed=seed, options={"start_stage": "retreat"})      # 운반 인정, 그리퍼 열림
+        if start["start_stage"] != "retreat" or env.controller.close_command:
+            continue
+        hold, close = np.zeros(5), np.array([0.0, 0.0, 0.0, 0.0, 1.0])
+        _, _, _, _, info = env.step(hold)
+        assert info["reward_terms"].get("regrasp", 0.0) == 0.0          # 열어 둔 채로는 벌점 없음
+        _, _, _, _, info = env.step(close)
+        assert info["reward_terms"]["regrasp"] < 0.0                    # 놓은 뒤 다시 닫으면 벌점
+        return
+    pytest.fail("no retreat start with an open gripper")
+
+
+def test_delay_randomization_reaches_slow_arms():
+    p = load_config()["task"]["randomization"]["command_delay_probabilities"]
+    assert len(p) == 3 and sum(p) == pytest.approx(1.0) and p[2] >= 0.4

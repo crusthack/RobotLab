@@ -251,6 +251,7 @@ class PickPlaceEnv(gym.Env):
         self._previous_action = np.zeros(ACTION_SIZE)
         if held:
             self._previous_action[4] = 1.0
+        self._let_go = False        # 운반 인정 뒤 그리퍼를 열어 큐브를 놓았음 (다시 닫기 벌점용)
         self._pending = deque([self.controller.commanded_joints()] * int(self._sample["command_delay_steps"]))
         self._elapsed_steps, self._return = 0, 0.0
         observation = self._observation(reset=True)
@@ -290,8 +291,10 @@ class PickPlaceEnv(gym.Env):
             "cube_speed": s.cube_linear_speed(), "joint_velocity": s.data.qvel[s.dof_addr],
             "action": action, "previous_action": self._previous_action,
             "cube_floor_force": self._contacts.cube_floor_force, "robot_floor_force": self._contacts.robot_floor_force,
-            "ik_rejected": control.ik_rejected,
+            "ik_rejected": control.ik_rejected, "regrasp": bool(self._let_go and c.close_command),
         })
+        if result.carried and not c.close_command and not result.grasped:
+            self._let_go = True
         self._return += reward
         self._previous_action = action
         terminated, truncated = bool(result.success or result.failure), bool(result.timeout)

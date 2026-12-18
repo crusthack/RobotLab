@@ -11,6 +11,8 @@
                  ManiSkill SO100GraspCube: 작업면 접촉 벌점 -> 여기서는 힘에 비례 (01에서 접촉 여부 벌점은 잡기를 막았다)
                  놓기 벌점(01v3): 놓은 큐브의 수평 이동, 그리퍼가 다 열리기 전 손 이동. 내리꽂으며 여는 습관이 실물에서
                  큐브를 밀거나 튕겼다 (2026-12-18). 시뮬레이션에서도 놓은 뒤 1초에 평균 9 mm 밀렸지만 목표 안이라 성공했다.
+                 다시 닫기 벌점(01v3): 놓은 뒤 그리퍼를 다시 닫는 step마다. 실물(명령이 늦게 따라가는 팔)에서 목표 중앙에
+                 놓고도 다시 집었다 놓으며 큐브를 12~15 mm 밀어 목표 밖으로 냈다 (2026-12-18, 6회 중 5회).
 
 step 보상 = REWARD_SCALE * (stage_value / 13 + 벌점)
 
@@ -22,7 +24,7 @@ step 보상 = REWARD_SCALE * (stage_value / 13 + 벌점)
 step 사전 (좌표는 base_link, m. 학습 전용이므로 시뮬레이션의 실제 상태를 쓴다)
     grasp_xyz, previous_grasp_xyz, cube_xyz, previous_cube_xyz, goal_xy, judge(JudgeResult 값), hold_time_s, cube_yaw, jaw_heading,
     jaw_closing_z, gripper_opening, cube_speed, joint_velocity(6), action, previous_action,
-    cube_floor_force, robot_floor_force, ik_rejected
+    cube_floor_force, robot_floor_force, ik_rejected, regrasp(운반 인정 뒤 놓았다가 다시 닫기 명령 중)
 """
 
 from __future__ import annotations
@@ -55,6 +57,7 @@ PENALTY = {
     "release_push": -0.3,       # 운반 인정 뒤 쥐지 않은 큐브의 수평 이동 1 mm당 (놓다가 밀기·튕기기)
     "open_move": -0.1,          # 운반 인정 뒤 쥐지 않았고 그리퍼가 덜 열린 동안 손 이동 1 mm당 (멈춘 뒤 다 열고 빠지기)
     "open_move_until": 0.9,     # gripper_opening이 이 값 이상이면 다 연 것으로 본다
+    "regrasp": -0.5,            # 운반 인정 뒤 놓았다가 다시 닫기 명령을 유지하는 step마다
 }
 
 
@@ -75,7 +78,8 @@ def stage_value(step: dict) -> tuple[float, str]:
         # 연 손이 큐브 위로 빠질수록 조금 더: 둘레에 남으면 흔들릴 때 큐브를 친다
         clear = min(max(float(step["grasp_xyz"][2] - step["cube_xyz"][2]), 0.0) / k["clear_height_m"], 1.0)
         if judge["released"] and judge["resting"]:
-            return 11.0 + 0.5 * min(judge["hold_time"] / max(step["hold_time_s"], 1e-9), 1.0) + 0.5 * clear, "hold"
+            # 손을 위로 빼는 몫(0.7)을 유지 시간 몫(0.3)보다 크게: 큐브 높이에 머물다 다시 집지 않게
+            return 11.0 + 0.3 * min(judge["hold_time"] / max(step["hold_time_s"], 1e-9), 1.0) + 0.7 * clear, "hold"
         static = 1.0 - float(np.tanh(10.0 * step["cube_speed"]))
         return (8.0 + 1.5 * step["gripper_opening"] + 0.5 * static + 0.5 * float(judge["released"])
                 + 0.5 * clear * step["gripper_opening"]), "release"
@@ -122,6 +126,7 @@ def penalties(step: dict) -> dict[str, float]:
         "ik_rejected": k["ik_rejected"] * float(step["ik_rejected"]),
         "release_push": k["release_push"] * pushed_mm,
         "open_move": k["open_move"] * opening_move_mm,
+        "regrasp": k["regrasp"] * float(step.get("regrasp", False)),
     }
 
 
