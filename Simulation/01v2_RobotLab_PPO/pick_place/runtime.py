@@ -14,7 +14,9 @@ ros_node.py가 20 Hz로 이 클래스를 부른다. 시뮬레이션 환경(env.p
     5. 행동 -> IK -> 관절 목표              (env: controller.apply)
 
 실물에는 판정(judge)이 없으므로 '인식상 성공'(카메라로 본 큐브가 목표 안, 그리퍼 완전 열림, 파지 아님이
-유지 시간 동안 이어짐)과 시간 제한으로 회차를 끝낸다. 시뮬레이션 학습은 성공 순간 회차가 끝나므로
+유지 시간 동안 이어짐)과 시간 제한으로 회차를 끝낸다. 놓은 뒤 팔이 큐브 위에 머물러 위쪽 카메라를 가리면 검출이
+자주 끊긴다(2026-12-18 실물). 그래서 새 검출이 없는 동안에는 마지막으로 목표 안에서 본 판정을
+max_occlusion_for_success_s까지 유지하고, 목표 밖 검출·파지·닫기 명령·덜 열린 그리퍼에서만 유지 시간을 다시 센다. 시뮬레이션 학습은 성공 순간 회차가 끝나므로
 그 뒤의 정책 행동은 학습되지 않았다. 그래서 끝나면 마지막 관절 목표를 유지한다.
 
 처짐 보정(sag_comp)은 config.yaml 값을 쓴다. 학습 때 켜져 있었으므로 실물에서 끄거나 바꾸지 않는다.
@@ -69,7 +71,9 @@ class _SuccessMonitor:
 @dataclass
 class RuntimeConfig:
     time_limit_s: float = 30.0
-    max_detection_age_for_success_s: float = 0.5
+    # 놓은 뒤 목표 안에서 검출한 다음, 새 검출 없이(가림) 성공 판정을 유지하는 최대 시간.
+    # 실물 2026-12-18: 놓은 뒤 팔이 위에 머무는 동안 검출 간격이 1~1.9 s였다.
+    max_occlusion_for_success_s: float = 2.0
     extra: dict = field(default_factory=dict)
 
 
@@ -178,7 +182,7 @@ class PolicyRuntime:
         self._history_fresh = False
 
         if self._status == "running":
-            if self._success.update(now, self._perceived_placed(q)):
+            if self._success.update(now, self._perceived_success_condition(q)):
                 self._status = "success"
             elif now - self._start_time >= self.cfg.time_limit_s - 1.0e-9:
                 self._status = "timeout"
@@ -196,13 +200,22 @@ class PolicyRuntime:
                            c.grasp_estimate(), bool(info.ik_rejected), self._status)
 
     # ------------------------------------------------------------- perceived success
-    def _perceived_placed(self, q: np.ndarray) -> bool:
-        """카메라로 본 큐브 밑면이 목표 안 + 그리퍼 완전 열림 + 파지 아님 + 최근 검출."""
+    def _perceived_success_condition(self, q: np.ndarray) -> bool:
+        """이번 step에 '놓은 채 목표 안' 상태가 이어지는가.
+
+        파지 아님 + 닫기 명령 없음 + 그리퍼 완전 열림이 먼저다. 새 검출이 왔으면 그 위치로 목표 안을 판단한다.
+        새 검출이 없으면(팔이 카메라를 가림) 이미 목표 안 검출로 유지를 시작했고 마지막 검출이
+        max_occlusion_for_success_s 이내일 때만 이어간다. 놓은 뒤 한 번도 목표 안에서 보지 못했으면 시작하지 않는다.
+        """
         e, c = self.cube_estimate, self.controller
-        if e.held or c.close_command or e.age > self.cfg.max_detection_age_for_success_s:
+        if e.held or c.close_command or q[GRIPPER] < self.gripper_open - 0.05:
             return False
-        if q[GRIPPER] < self.gripper_open - 0.05:
-            return False
+        if e.visible:
+            return self._cube_in_goal(e)
+        return self._success.started is not None and e.age <= self.cfg.max_occlusion_for_success_s
+
+    def _cube_in_goal(self, e: CubeEstimate) -> bool:
+        """카메라로 본 큐브 밑면의 네 꼭짓점이 모두 목표 안."""
         cos, sin = np.cos(e.yaw), np.sin(e.yaw)
         rotation = np.array([[cos, -sin], [sin, cos]])
         corners = np.array([[1, 1], [1, -1], [-1, 1], [-1, -1]]) * self.cube_half @ rotation.T + e.xyz[:2]
