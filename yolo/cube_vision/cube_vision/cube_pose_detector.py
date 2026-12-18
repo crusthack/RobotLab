@@ -11,6 +11,10 @@ yolo_vision.yolo_object_detector를 그대로 이어받아 yolo_vision 토픽을
         header.stamp = 영상의 촬영 시각 (제어 쪽에서 지연(age)을 계산).
     큐브가 안 보이거나, 색상 분할이 실패하거나, 크기가 맞지 않거나, 보정 파일이 없으면 pose를 보내지 않는다
     (마지막 값을 이어 쓰지 않음).
+
+    occlusion_fallback:=true (기본 false): YOLO가 큐브를 찾았는데 팔에 가려 색상 영역이 없거나 작으면,
+    Box 중심 xy와 직전 정상 검출의 yaw로 pose를 보낸다 (cube_pose.yaml occlusion_fallback.min_confidence 이상일 때).
+    01v2 실물에서 그리퍼가 큐브 위에 머물 때 검출이 끊겨 정책이 멈춘 문제 대응. 정상 검출이 한 번도 없었으면 보내지 않는다.
 """
 
 import math
@@ -34,6 +38,7 @@ class CubePoseDetector(YoloObjectDetector):
         self.declare_parameter("cube_config_path", str(share / "config/cube_pose.yaml"))
         self.declare_parameter("calibration_path", str(share / "config/top_camera_calibration.yaml"))
         self.declare_parameter("pose_topic", "/vision/cube/pose")
+        self.declare_parameter("occlusion_fallback", False)
         self._settings = load_pose_settings(self.get_parameter("cube_config_path").value,
                                             self._config.names.values())
         calibration_path = self.get_parameter("calibration_path").value
@@ -42,6 +47,11 @@ class CubePoseDetector(YoloObjectDetector):
             self.get_logger().warning(f"No calibration at {calibration_path}: yolo_vision pixel topics only (no pose)")
         else:
             self.get_logger().info(f"Calibration RMS {self._calibration.rms_error_m*1000:.1f} mm: {calibration_path}")
+        self._occlusion_fallback = bool(self.get_parameter("occlusion_fallback").value)
+        self._last_yaw = None                 # 직전 정상(색상 분할 성공) 검출의 yaw
+        if self._occlusion_fallback:
+            self.get_logger().warning("occlusion_fallback on: occluded cube -> box center + last yaw "
+                                      f"(confidence >= {self._settings.fallback_min_confidence:.2f})")
         pose_topic = self.get_parameter("pose_topic").value
         self._pose_publisher = self.create_publisher(PoseStamped, pose_topic, 10)
         self.get_logger().info(f"Cube pose: class '{self._settings.target_class}' -> {pose_topic}")
@@ -65,7 +75,10 @@ class CubePoseDetector(YoloObjectDetector):
             if target is not None and self._calibration is None:
                 reason = "no calibration"
             elif target is not None:
-                pose, reason = estimate_cube_pose(frame, target, self._calibration, self._settings)
+                pose, reason = estimate_cube_pose(frame, target, self._calibration, self._settings,
+                                                  self._last_yaw if self._occlusion_fallback else None)
+                if pose is not None and not pose.occluded:
+                    self._last_yaw = pose.yaw
             if pose is not None:
                 self._publish_pose(image, pose)
             debug_image = draw_cube_pose(draw_detections(frame, detections, self._config), pose, reason)

@@ -18,7 +18,7 @@ sys.path.insert(0, str(ROOT / "yolo_vision"))
 sys.path.insert(0, str(ROOT / "cube_vision"))
 
 from cube_vision.cube_geometry import (  # noqa: E402
-    BoardCalibration, BoardGrid, calibration_targets, placement_problem, draw_cube_pose, estimate_cube_pose, fit_calibration, load_calibration, load_pose_settings,
+    BoardCalibration, BoardGrid, calibration_targets, placement_problem, draw_cube_pose, estimate_cube_pose, fit_calibration, format_pose, load_calibration, load_pose_settings,
     segment_cube, wrap_quarter,
 )
 from yolo_vision.vision_common import load_config  # noqa: E402
@@ -163,3 +163,63 @@ def test_wrong_size_is_rejected(calibration, settings):
     image, detection = render((0.30, 0.0), 0.2, size=0.05)
     pose, reason = estimate_cube_pose(image, detection, calibration, settings)
     assert pose is None and "size" in reason
+
+
+# ------------------------------------------------------------------ occlusion fallback (01v2 실물 2026-12-18)
+RED = (40, 40, 200)            # BGR, 그리퍼 색 (초록 범위 밖)
+
+
+def occluded_render(center, yaw, cover=0.9):
+    """큐브를 그린 뒤 그리퍼가 위쪽 cover 비율을 덮는다. YOLO Box는 큐브 전체를 그대로 찾았다고 둔다."""
+    image, detection = render(center, yaw)
+    x1, y1, x2, y2 = detection["bbox"].astype(int)
+    cv2.rectangle(image, (x1 - 3, y1 - 3), (x2 + 3, int(y1 + cover * (y2 - y1))), RED, -1)
+    return image, detection
+
+
+def test_occluded_cube_is_rejected_without_fallback(calibration, settings):
+    image, detection = occluded_render((0.30, -0.04), 0.0)
+    pose, reason = estimate_cube_pose(image, detection, calibration, settings)
+    assert pose is None and ("hsv" in reason or "size" in reason)
+
+
+@pytest.mark.parametrize("cover", [1.2, 0.9, 0.6])      # 전부 가림(색 없음), 거의 가림, 절반 이상 가림(색이 작음)
+def test_occluded_cube_uses_box_center_and_last_yaw(cover, calibration, settings):
+    center, last_yaw = (0.30, -0.04), math.radians(27.0)
+    image, detection = occluded_render(center, 0.0, cover)
+    pose, reason = estimate_cube_pose(image, detection, calibration, settings, fallback_yaw=last_yaw)
+    assert reason == "occluded" and pose.occluded
+    np.testing.assert_allclose(pose.xy, center, atol=0.001)            # Box가 전체를 감쌌으면 중심 그대로
+    assert pose.yaw == pytest.approx(last_yaw)
+    draw_cube_pose(image, pose, reason)                                # smoke: 윤곽 없이 그려야 한다
+    assert "occluded" in format_pose(pose, reason)
+
+
+def test_occlusion_fallback_wraps_the_last_yaw(calibration, settings):
+    image, detection = occluded_render((0.30, 0.0), 0.0)
+    pose, _ = estimate_cube_pose(image, detection, calibration, settings, fallback_yaw=math.radians(70.0))
+    assert math.degrees(pose.yaw) == pytest.approx(-20.0)
+
+
+def test_occlusion_fallback_needs_yolo_confidence(calibration, settings):
+    image, detection = occluded_render((0.30, 0.0), 0.0)
+    detection = dict(detection, confidence=settings.fallback_min_confidence - 0.01)
+    pose, reason = estimate_cube_pose(image, detection, calibration, settings, fallback_yaw=0.1)
+    assert pose is None and "confidence" in reason
+
+
+def test_occlusion_fallback_keeps_rejecting_a_too_large_mask(calibration, settings):
+    image, detection = render((0.30, 0.0), 0.2, size=0.05)              # 큐브보다 큰 초록 물체: 가림이 아니다
+    pose, reason = estimate_cube_pose(image, detection, calibration, settings, fallback_yaw=0.1)
+    assert pose is None and "size" in reason
+
+
+def test_a_visible_cube_ignores_the_fallback_yaw(calibration, settings):
+    image, detection = render((0.31, 0.03), math.radians(12.0))
+    pose, reason = estimate_cube_pose(image, detection, calibration, settings, fallback_yaw=math.radians(-30.0))
+    assert reason == "ok" and not pose.occluded
+    assert math.degrees(pose.yaw) == pytest.approx(12.0, abs=2.0)
+
+
+def test_occlusion_fallback_confidence_is_configured(settings):
+    assert settings.fallback_min_confidence == pytest.approx(0.5)

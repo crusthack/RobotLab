@@ -18,6 +18,11 @@ segmentation:
   box_margin_px: 4         # Box를 이만큼 넓혀서 분할 (Box가 큐브를 살짝 자르는 경우 대비)
   min_area_px: 150         # 이보다 작은 영역은 검출 실패로 본다 (640x480 기준)
 
+# 가림 대체 위치. launch 인자 occlusion_fallback:=true일 때만 쓴다 (기본 꺼짐, 01~05 동작은 그대로).
+# YOLO가 큐브를 찾았는데 팔에 가려 색상 영역이 없거나 작으면, Box 중심 xy와 직전 정상 검출의 yaw로 pose를 낸다.
+occlusion_fallback:
+  min_confidence: 0.5      # 이보다 낮은 YOLO 신뢰도의 Box로는 대체 위치를 내지 않는다
+
 # 상대 경로는 yolo/ 를 기준으로 한다 (스크립트용). ROS 노드는 launch 인자 calibration_path를 쓴다.
 paths:
   calibration: cube_vision/config/top_camera_calibration.yaml

@@ -19,6 +19,8 @@ def generate_launch_description():
         DeclareLaunchArgument("cube_config_path", default_value=str(share / "config/cube_pose.yaml")),
         DeclareLaunchArgument("calibration_path", default_value=str(share / "config/top_camera_calibration.yaml")),
         DeclareLaunchArgument("python_executable", default_value=sys.executable),
+        # true: 팔에 가려 색상 분할이 실패해도 YOLO Box 중심 + 직전 yaw로 pose를 낸다 (01v2 실물용, 기본 꺼짐)
+        DeclareLaunchArgument("occlusion_fallback", default_value="false"),
         Node(
             package="yolo_vision",
             executable="top_camera_publisher",
@@ -37,6 +39,7 @@ def generate_launch_description():
                 "-p", ["model_path:=", LaunchConfiguration("model_path")],
                 "-p", ["cube_config_path:=", LaunchConfiguration("cube_config_path")],
                 "-p", ["calibration_path:=", LaunchConfiguration("calibration_path")],
+                "-p", ["occlusion_fallback:=", LaunchConfiguration("occlusion_fallback")],
             ],
             output="screen",
         ),

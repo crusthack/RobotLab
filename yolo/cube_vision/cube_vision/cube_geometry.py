@@ -49,6 +49,7 @@ class CubePoseSettings:
     box_margin_px: int
     min_area_px: float
     data: dict                   # 원본 (paths, calibration 등 도구용 항목)
+    fallback_min_confidence: float = 0.5   # 가림 대체 위치를 낼 최소 YOLO 신뢰도 (occlusion_fallback)
 
 
 def load_pose_settings(path, class_names=None) -> CubePoseSettings:
@@ -71,6 +72,7 @@ def load_pose_settings(path, class_names=None) -> CubePoseSettings:
         box_margin_px=int(segmentation.get("box_margin_px", 4)),
         min_area_px=float(segmentation.get("min_area_px", 150)),
         data=data,
+        fallback_min_confidence=float((data.get("occlusion_fallback") or {}).get("min_confidence", 0.5)),
     )
     if settings.size_m <= 0 or settings.size_tolerance <= 0:
         raise ValueError(f"{path}: cube.size_m, cube.size_tolerance는 양수여야 합니다.")
@@ -248,17 +250,40 @@ class CubePose:
     yaw: float                   # rad, [-pi/4, pi/4), 색상 분할 윤곽에서
     sides_m: tuple               # 윤곽 최소 외접 사각형 두 변 (m), 옆면이 보이면 한 변이 길어진다
     center_px: np.ndarray        # YOLO Box 중심 (픽셀)
-    contour_px: np.ndarray       # 분할 윤곽 (픽셀), 화면 표시용
+    contour_px: np.ndarray       # 분할 윤곽 (픽셀), 화면 표시용. 가림 대체 위치면 비어 있다
+    occluded: bool = False       # 색상 분할 없이 Box 중심 + 직전 yaw로 낸 가림 대체 위치
+
+
+def _occluded_pose(xy, center_px, detection: dict, settings: CubePoseSettings, fallback_yaw: Optional[float],
+                   reason: str) -> tuple[Optional[CubePose], str]:
+    """YOLO가 큐브를 찾았지만 팔에 가려 색상 영역이 없거나 작을 때: Box 중심 xy와 직전 yaw.
+
+    2026-12-18 01v2 실물: 그리퍼가 큐브 위에 머물면 YOLO는 큐브를 계속 찾는데 색상 영역이 13픽셀(기준 150)뿐이라
+    pose를 버렸고, 정책은 오래된 위치만 보고 멈췄다. 시뮬레이션은 윗면 5점 중 3점이 보이면 검출하므로
+    대체 위치가 학습 조건에 더 가깝다. 다만 Box가 보이는 부분만 감싸 xy가 몇 mm 밀릴 수 있다 (그 회차 약 7 mm).
+    fallback_yaw가 None이면 (꺼짐 또는 아직 정상 검출 없음) 예전처럼 버린다.
+    """
+    if fallback_yaw is None:
+        return None, reason
+    confidence = float(detection.get("confidence") or 0.0)
+    if confidence < settings.fallback_min_confidence:
+        return None, f"{reason}; confidence {confidence:.2f} < {settings.fallback_min_confidence:.2f}"
+    return CubePose(xy=xy, yaw=wrap_quarter(fallback_yaw), sides_m=(math.nan, math.nan), center_px=center_px,
+                    contour_px=np.empty((0, 2)), occluded=True), "occluded"
 
 
 def estimate_cube_pose(frame: np.ndarray, detection: dict, calibration: BoardCalibration,
-                       settings: CubePoseSettings) -> tuple[Optional[CubePose], str]:
-    """yolo_vision detection (bbox, point) -> (CubePose, "ok") or (None, 이유)."""
+                       settings: CubePoseSettings, fallback_yaw: Optional[float] = None) -> tuple[Optional[CubePose], str]:
+    """yolo_vision detection (bbox, point) -> (CubePose, "ok"), (가림 대체 CubePose, "occluded") 또는 (None, 이유).
+
+    fallback_yaw: 직전 정상 검출의 yaw. 주면 색상 영역이 없거나 작을 때(가림) Box 중심과 이 yaw로 낸다.
+    """
     center_px = np.asarray(detection["point"], dtype=np.float64)
     xy = calibration.to_board(center_px)[0]
     contour = segment_cube(frame, detection["bbox"], settings)
     if contour is None:
-        return None, "no color mask in box (check segmentation.hsv_ranges)"
+        return _occluded_pose(xy, center_px, detection, settings, fallback_yaw,
+                              "no color mask in box (check segmentation.hsv_ranges)")
     board = calibration.to_board(contour) * 1000.0           # mm: minAreaRect를 픽셀과 비슷한 크기로 계산
     rect = cv2.minAreaRect(board.astype(np.float32))
     corners = cv2.boxPoints(rect).astype(np.float64)
@@ -266,7 +291,10 @@ def estimate_cube_pose(frame: np.ndarray, detection: dict, calibration: BoardCal
     sides = tuple(sorted(float(np.linalg.norm(corners[(i + 1) % 4] - corners[i])) / 1000.0 for i in (0, 1)))
     low, high = settings.size_m * (1 - settings.size_tolerance), settings.size_m * (1 + settings.size_tolerance)
     if sides[0] < low or sides[1] > high:
-        return None, f"mask size {sides[0]*1000:.0f}x{sides[1]*1000:.0f} mm outside {low*1000:.0f}~{high*1000:.0f} mm"
+        reason = f"mask size {sides[0]*1000:.0f}x{sides[1]*1000:.0f} mm outside {low*1000:.0f}~{high*1000:.0f} mm"
+        if sides[1] > high:                      # 너무 크면 가림이 아니라 다른 물체·옆면: 대체하지 않는다
+            return None, reason
+        return _occluded_pose(xy, center_px, detection, settings, fallback_yaw, reason)
     yaw = wrap_quarter(math.atan2(edge[1], edge[0]))
     return CubePose(xy=xy, yaw=yaw, sides_m=sides, center_px=center_px, contour_px=contour), "ok"
 
@@ -274,6 +302,9 @@ def estimate_cube_pose(frame: np.ndarray, detection: dict, calibration: BoardCal
 def format_pose(pose: Optional[CubePose], reason: str = "") -> str:
     if pose is None:
         return f"pose=none ({reason})" if reason else "pose=none"
+    if pose.occluded:
+        return (f"base=({pose.xy[0]*1000:.1f},{pose.xy[1]*1000:.1f})mm yaw={math.degrees(pose.yaw):+.1f}deg "
+                "occluded (box center, last yaw)")
     return (f"base=({pose.xy[0]*1000:.1f},{pose.xy[1]*1000:.1f})mm yaw={math.degrees(pose.yaw):+.1f}deg "
             f"mask={pose.sides_m[0]*1000:.0f}x{pose.sides_m[1]*1000:.0f}mm")
 
@@ -281,7 +312,7 @@ def format_pose(pose: Optional[CubePose], reason: str = "") -> str:
 def draw_cube_pose(image: np.ndarray, pose: Optional[CubePose], reason: str = "",
                    color=(0, 255, 255)) -> np.ndarray:
     """Draw the segmented outline, the yaw direction and the pose text on an output-size image (in place)."""
-    if pose is not None:
+    if pose is not None and len(pose.contour_px):
         cv2.polylines(image, [np.rint(pose.contour_px).astype(np.int32).reshape(-1, 1, 2)], True, color, 1)
         u, v = pose.center_px
         # 이미지 위 yaw 방향 표시는 근사: 윤곽 사각형을 픽셀에서 다시 맞춘 방향
@@ -289,6 +320,9 @@ def draw_cube_pose(image: np.ndarray, pose: Optional[CubePose], reason: str = ""
         a = math.radians(angle)
         cv2.line(image, (int(cx), int(cy)), (int(cx + 30 * math.cos(a)), int(cy + 30 * math.sin(a))), color, 2)
         cv2.drawMarker(image, (int(u), int(v)), color, cv2.MARKER_TILTED_CROSS, 16, 2)
+    elif pose is not None:                       # 가림 대체 위치: 윤곽 없이 Box 중심만
+        u, v = pose.center_px
+        cv2.drawMarker(image, (int(u), int(v)), (0, 165, 255), cv2.MARKER_TILTED_CROSS, 16, 2)
     cv2.putText(image, format_pose(pose, reason), (8, image.shape[0] - 12),
                 cv2.FONT_HERSHEY_SIMPLEX, 0.5, color, 1, cv2.LINE_AA)
     return image
