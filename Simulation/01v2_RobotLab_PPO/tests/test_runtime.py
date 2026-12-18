@@ -84,3 +84,63 @@ def test_perceived_success_holds_the_last_target():
     assert status == "success" and t == pytest.approx(2.0, abs=0.06)
     held = runtime.step(t + 0.05, q, 0.0, None)
     assert held.status == "success" and not held.action.any()
+
+
+def _run_success_check(seen, close_after=None, duration=6.0):
+    """큐브를 목표 중심에 두고 열린 그리퍼로 정지한 채 runtime을 돌린다.
+
+    seen(t) -> None(검출 없음, 카메라 가림) 또는 검출 xy. close_after 이후에는 정책이 그리퍼를 닫는다.
+    성공한 시각(없으면 None)을 돌려준다.
+    """
+    env = PickPlaceEnv()
+    runtime = PolicyRuntime(None, policy=_RandomPolicy())
+    env.reset(seed=0)
+    q, goal = env.scene.joint_positions(), runtime.goal_center
+    runtime.reset(0.0, q, CubeDetection(time=0.0, xy=goal.copy(), yaw=0.0))
+    for k in range(1, int(round(duration / 0.05)) + 1):
+        t = 0.05 * k
+        closing = close_after is not None and t > close_after
+        runtime.policy.count = 100 if closing else 0                 # 41번째 행동부터 닫기
+        xy = seen(t)
+        detection = None if xy is None else CubeDetection(time=t - 0.05, xy=np.asarray(xy, float), yaw=0.0)
+        if runtime.step(t, q, 0.0, detection).status == "success":
+            return t
+    return None
+
+
+def _every(period, xy):
+    """period 초마다 한 번만 검출이 오고 나머지 step은 가림."""
+    return lambda t: xy if abs(t / period - round(t / period)) < 1e-6 else None
+
+
+def test_perceived_success_survives_camera_occlusion_after_release():
+    # 실물 2026-12-18: 놓은 뒤 팔이 위에 머물러 검출이 1~1.9 s 간격으로만 들어왔다. 예전 판정(검출 0.5 s 이내)은 끝내 성공하지 못했다.
+    goal = PolicyRuntime(None, policy=_RandomPolicy()).goal_center
+    t = _run_success_check(_every(1.5, goal))
+    assert t == pytest.approx(3.5, abs=0.06)                          # 1.5 s 첫 목표 안 검출부터 2 s 유지
+
+
+def test_perceived_success_needs_a_detection_in_the_goal_after_release():
+    # 시작 추정이 목표 안이어도, 놓은 뒤 카메라로 목표 안을 본 적이 없으면 성공하지 않는다.
+    assert _run_success_check(lambda t: None) is None
+
+
+def test_perceived_success_restarts_after_a_long_occlusion():
+    goal = PolicyRuntime(None, policy=_RandomPolicy()).goal_center
+    # 0.05 s에 한 번 보고 3 s 동안 가림 -> 2 s를 넘는 가림에서 유지가 끊긴다. 3.05 s부터 다시 보면 5.05 s에 성공.
+    t = _run_success_check(lambda t: goal if t < 0.06 or t > 3.0 else None)
+    assert t == pytest.approx(5.05, abs=0.06)
+
+
+def test_perceived_success_restarts_when_the_cube_is_seen_outside_the_goal():
+    goal = PolicyRuntime(None, policy=_RandomPolicy()).goal_center
+    outside = goal + np.array([0.0, 0.03])
+    # 1.0 s에 목표 밖 검출 한 번 -> 그 뒤 목표 안 검출(1.05 s)부터 다시 2 s.
+    t = _run_success_check(lambda t: outside if abs(t - 1.0) < 1e-6 else goal)
+    assert t == pytest.approx(3.05, abs=0.06)
+
+
+def test_perceived_success_restarts_when_the_gripper_closes():
+    goal = PolicyRuntime(None, policy=_RandomPolicy()).goal_center
+    # 1 s부터 정책이 그리퍼를 닫는다 (실물에서 놓은 뒤 다시 닫던 동작) -> 가림 중이어도 성공하지 않는다.
+    assert _run_success_check(_every(0.5, goal), close_after=1.0) is None
