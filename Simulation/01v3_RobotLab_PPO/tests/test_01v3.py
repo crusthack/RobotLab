@@ -268,3 +268,26 @@ def test_frozen_actor_trains_only_the_critic():
     set_actor_trainable(model, True)
     model.learn(total_timesteps=32, reset_num_timesteps=False)
     assert not all(torch.equal(a, b) for a, b in zip(actor_before, actor()))
+
+
+def test_release_penalties_only_after_letting_go():
+    from pick_place.reward import penalties
+    over_goal = np.array([0.39, 0.0, 0.0077])
+    moved = dict(cube_xyz=over_goal + [0.003, 0.0, 0.0], previous_cube_xyz=over_goal,
+                 grasp_xyz=np.array([0.39, 0.0, 0.016]), previous_grasp_xyz=np.array([0.39, 0.0, 0.020]))
+    carrying = penalties(make_step(**moved, judge=dict(grasped=True, carried=True, in_goal=True)))
+    assert carrying["release_push"] == 0.0 and carrying["open_move"] == 0.0
+    before_carry = penalties(make_step(**moved, gripper_opening=0.5))
+    assert before_carry["release_push"] == 0.0 and before_carry["open_move"] == 0.0
+    opening = penalties(make_step(**moved, gripper_opening=0.5, judge=dict(carried=True, in_goal=True)))
+    assert opening["release_push"] == pytest.approx(-0.3 * 3.0)       # 큐브 3 mm 밀림
+    assert opening["open_move"] == pytest.approx(-0.1 * 4.0)          # 덜 연 채 손 4 mm 이동
+    opened = penalties(make_step(**moved, gripper_opening=1.0, judge=dict(carried=True, in_goal=True)))
+    assert opened["open_move"] == 0.0 and opened["release_push"] < 0.0  # 다 열고 빠지는 건 괜찮다
+    still = dict(moved, cube_xyz=over_goal + [0.0, 0.0, -0.001])        # 수직으로 내려앉기만 함
+    assert penalties(make_step(**still, gripper_opening=1.0, judge=dict(carried=True)))["release_push"] == 0.0
+
+
+def test_friction_randomization_reaches_slippery_cubes():
+    r = load_config()["task"]["randomization"]
+    assert r["friction_scale"][0] <= 0.4

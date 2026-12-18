@@ -263,7 +263,7 @@ class PickPlaceEnv(gym.Env):
         action = np.clip(action, -1.0, 1.0)
         s, c = self.scene, self.controller
 
-        previous_grasp = c.grasp_point(s.data)
+        previous_grasp, previous_cube = c.grasp_point(s.data), s.cube_position()
         control = c.apply(action)
         # 실물 통신·서보 지연: 지금 측정값으로 계산한 관절 목표가 0~2 step 뒤에 서보에 도착한다.
         self._pending.append(c.commanded_joints())
@@ -283,7 +283,7 @@ class PickPlaceEnv(gym.Env):
         result = self._judge_result = self.judge.update(self._snapshot())
         reward, terms = self._reward({
             "grasp_xyz": c.grasp_point(s.data), "previous_grasp_xyz": previous_grasp,
-            "cube_xyz": s.cube_position(), "goal_xy": self._goal_xyz[:2],
+            "cube_xyz": s.cube_position(), "previous_cube_xyz": previous_cube, "goal_xy": self._goal_xyz[:2],
             "judge": vars(result), "hold_time_s": self.judge.cfg.hold_time,
             "cube_yaw": s.cube_yaw(), "jaw_heading": c.jaw_heading(s.data),
             "jaw_closing_z": float(c.jaw_closing_axis()[2]), "gripper_opening": c.gripper_opening(s.data),

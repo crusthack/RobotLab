@@ -9,6 +9,8 @@
     단계 순서    robosuite PickPlace staged_rewards: reach < grasp < lift < hover
     벌점         Isaac Lab Lift: action_rate_l2, joint_vel_l2 (처음에 작게, 학습하며 키움)
                  ManiSkill SO100GraspCube: 작업면 접촉 벌점 -> 여기서는 힘에 비례 (01에서 접촉 여부 벌점은 잡기를 막았다)
+                 놓기 벌점(01v3): 놓은 큐브의 수평 이동, 그리퍼가 다 열리기 전 손 이동. 내리꽂으며 여는 습관이 실물에서
+                 큐브를 밀거나 튕겼다 (2026-12-18). 시뮬레이션에서도 놓은 뒤 1초에 평균 9 mm 밀렸지만 목표 안이라 성공했다.
 
 step 보상 = REWARD_SCALE * (stage_value / 13 + 벌점)
 
@@ -18,7 +20,7 @@ step 보상 = REWARD_SCALE * (stage_value / 13 + 벌점)
 시간 초과는 truncated로 처리되어 PPO가 가치를 이어 계산하므로 벌점이 필요 없다.
 
 step 사전 (좌표는 base_link, m. 학습 전용이므로 시뮬레이션의 실제 상태를 쓴다)
-    grasp_xyz, previous_grasp_xyz, cube_xyz, goal_xy, judge(JudgeResult 값), hold_time_s, cube_yaw, jaw_heading,
+    grasp_xyz, previous_grasp_xyz, cube_xyz, previous_cube_xyz, goal_xy, judge(JudgeResult 값), hold_time_s, cube_yaw, jaw_heading,
     jaw_closing_z, gripper_opening, cube_speed, joint_velocity(6), action, previous_action,
     cube_floor_force, robot_floor_force, ik_rejected
 """
@@ -48,6 +50,11 @@ PENALTY = {
     "press_cap": -0.15,
     "low_move": -0.01,          # 쥐었고 운반 인정 전, 밑면 15 mm 아래에서 수평 이동 1 mm당 (먼저 수직으로 들기)
     "ik_rejected": -0.05,
+    # 놓기 벌점 크기: 멈춰서 놓느라 성공이 1 step 늦어지면 할인으로 약 0.1(REWARD_SCALE 적용 후)을 잃는다.
+    # v3_ft는 회차당 밀기 약 6 mm, 덜 연 채 손 이동 약 25 mm였다. 아래 값이면 각각 약 0.18, 0.25라 몇 step 멈출 만하다.
+    "release_push": -0.3,       # 운반 인정 뒤 쥐지 않은 큐브의 수평 이동 1 mm당 (놓다가 밀기·튕기기)
+    "open_move": -0.1,          # 운반 인정 뒤 쥐지 않았고 그리퍼가 덜 열린 동안 손 이동 1 mm당 (멈춘 뒤 다 열고 빠지기)
+    "open_move_until": 0.9,     # gripper_opening이 이 값 이상이면 다 연 것으로 본다
 }
 
 
@@ -96,16 +103,25 @@ def penalties(step: dict) -> dict[str, float]:
     change = np.asarray(step["action"]) - np.asarray(step["previous_action"])
     velocity = np.asarray(step["joint_velocity"])
     force = float(step["cube_floor_force"]) + float(step["robot_floor_force"])
+    grasp, previous_grasp = np.asarray(step["grasp_xyz"]), np.asarray(step["previous_grasp_xyz"])
     moved_mm = 0.0
     if judge["grasped"] and not judge["carried"] and judge["bottom_height"] < STAGE["carry_height_m"]:
-        moved_mm = 1000.0 * float(np.linalg.norm(
-            np.asarray(step["grasp_xyz"])[:2] - np.asarray(step["previous_grasp_xyz"])[:2]))
+        moved_mm = 1000.0 * float(np.linalg.norm(grasp[:2] - previous_grasp[:2]))
+    pushed_mm = opening_move_mm = 0.0
+    if judge["carried"] and not judge["grasped"]:
+        cube = np.asarray(step["cube_xyz"])
+        previous_cube = np.asarray(step.get("previous_cube_xyz", cube))
+        pushed_mm = 1000.0 * float(np.linalg.norm(cube[:2] - previous_cube[:2]))
+        if step["gripper_opening"] < k["open_move_until"]:
+            opening_move_mm = 1000.0 * float(np.linalg.norm(grasp - previous_grasp))
     return {
         "action_rate": k["action_rate"] * float(change @ change),
         "joint_vel": k["joint_vel"] * float(velocity @ velocity),
         "press": max(k["press"] * max(force - k["press_free_n"], 0.0) / 10.0, k["press_cap"]),
         "low_move": k["low_move"] * moved_mm,
         "ik_rejected": k["ik_rejected"] * float(step["ik_rejected"]),
+        "release_push": k["release_push"] * pushed_mm,
+        "open_move": k["open_move"] * opening_move_mm,
     }
 
 
