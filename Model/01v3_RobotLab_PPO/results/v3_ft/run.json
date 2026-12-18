@@ -1,0 +1,19 @@
+{
+  "algorithm": "asymmetric PPO",
+  "seed": 1,
+  "total_timesteps": 20000000,
+  "workers": 23,
+  "n_envs": 69,
+  "learning_rate": [
+    0.0001,
+    3e-05
+  ],
+  "init": null,
+  "init_actor": "../../Model/01v2_RobotLab_PPO/policies/ppo_s1_policy_final.zip",
+  "critic_warmup": 1000000,
+  "start_progress": 0.3,
+  "environment_version": "pick_place_01v3",
+  "actor_observation": 144,
+  "privileged_observation": 31,
+  "device": "cuda"
+}

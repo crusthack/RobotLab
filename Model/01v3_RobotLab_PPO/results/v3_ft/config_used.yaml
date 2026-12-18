@@ -1,0 +1,171 @@
+# RobotLab 01v3 · 단일 큐브 Pick-and-place (비대칭 PPO)
+# 좌표: base_link 기준, 단위 m / rad. 공통 시작·성공 조건(README.md의 제어와 성공 판정)은 바꾸지 않는다.
+# 정책은 EE 위치·yaw 이동과 그리퍼 개폐를 직접 출력하고 IK가 추종한다. 규칙 기반 제어기는 학습·실행에 쓰지 않는다.
+
+task:
+  model_file: pick_scene.xml
+  surface_z_m: -0.0048495945
+
+  cube:
+    half_size_m: 0.0125
+    spawn:                       # 공통 조건: 대상 큐브 중심 무작위 배치
+      x: [0.270, 0.330]
+      y: [-0.060, 0.060]
+      yaw: [-3.141592653589793, 3.141592653589793]
+    max_reset_attempts: 50
+
+  goal:                          # 공통 조건: (0.390, 0.000) 중심, 한 변 50 mm
+    center_xy: [0.390, 0.000]
+    half_size_m: 0.025
+
+  workspace:
+    eef_x: [0.20, 0.43]          # grasp point 이동 범위
+    eef_y: [-0.12, 0.12]
+    eef_z: [0.012, 0.080]        # 하한: 놓인 큐브 중심(약 0.0077) + 4.3 mm. 35° 접근에서 fixed jaw 끝은 grasp point보다
+                                 # 최대 15.5 mm(평균 약 13 mm) 아래에 있어, 이보다 낮추면 jaw가 작업면을 누른다.
+                                 # 0.006(teacher_s13_v2)에서는 말랑한 작업면에 jaw·큐브를 눌러 넣는 해를 배웠다
+    cube_x: [0.14, 0.50]         # 큐브 중심이 벗어나면 실패
+    cube_y: [-0.18, 0.18]
+
+  robot:
+    # 준비 자세 (빈 그리퍼, 물체와 비접촉). grasp point ≈ (0.24, 0.00, 0.06), 접근축 기울기 35°
+    ready_qpos: [-0.0031, -0.7548, 1.1268, 0.5076, 0.0, 0.6]
+    start_open: true
+
+  control:
+    frame_skip: 25               # 2 ms x 25 = 50 ms (20 Hz) -> 30 s = 600 step
+    action_scale_m: [0.008, 0.008, 0.006]
+    roll_action_scale_rad: 0.15  # 행동[3] = 손목 yaw 이동 (step당 최대 0.15 rad)
+    grasp_center_offset_local_m: [-0.008, 0.0, 0.0165]   # gripperframe -> 큐브 중심 (fixed jaw 안쪽 면 z≈0 + 반폭 12.5 + 여유 4 mm)
+    # 접근축의 수직 대비 기울기 (IK 2순위 목표, 고정 제약). 01v2는 35°.
+    # 45°: 위에서 내려꽂는 자세보다 손목·그리퍼가 카메라와 큐브 사이를 덜 가린다. 시뮬레이션 가림 모델에서
+    # 집는 높이 윗면 80% 이상 보임 72% -> 100%, 목표 가장자리(x 0.41)까지 IK 오차 0 (35°는 10~12 mm 부족).
+    target_tilt_deg: 45.0
+    orientation_weight: 1.0
+    ik_iterations: 30
+    ik_damping: 0.015
+    max_joint_delta_rad: 0.22
+    # 관절 목표 변화 속도 상한 (rad/s): shoulder_pan, shoulder_lift, elbow_flex, wrist_flex, wrist_roll, gripper.
+    # so101_driver의 속도 제한과 같다 (2026-12-10 확인. shoulder_pan은 값을 받지 못해 1.0으로 둠).
+    # 정책 목표를 이 안에서만 바꾸므로 실물 드라이버가 목표를 따로 늦추지 않는다. null이면 제한 없음 (asym_s13_v1까지).
+    # 그리퍼는 gripper.max_delta_rad(0.15/step = 3 rad/s)와 이 값 중 작은 쪽, wrist_roll은 roll_action_scale_rad와 이 값 중 작은 쪽.
+    max_joint_speed_rad_s: [1.0, 1.0, 1.0, 1.5, 2.0, 2.0]
+    max_accepted_ik_error_m: 0.01
+    roll_leash_rad: 0.30         # 손목 목표가 측정값보다 앞설 수 있는 최대각
+    # 서보 처짐 보정: 관절마다 (직전 IK 목표 - 측정값)을 적분해 명령에 더한다. 2026-12-12 실물에서 확인한 값.
+    # 학습·평가·실물에 같은 값을 쓴다 (01은 실물에서만 켰다).
+    sag_comp_gain: 0.3
+    sag_comp_max_rad: 0.10
+
+  gripper:
+    open_rad: 0.60               # '완전 해제' 기준 각도
+    closed_rad: -0.10            # 닫기 명령 목표 (큐브에 막혀 이보다 덜 닫힘)
+    max_delta_rad: 0.15          # step당 그리퍼 목표 변화량
+    action_deadband: 0.3         # 행동[4] > 0.3 닫기, < -0.3 열기, 그 사이는 직전 명령 유지
+    grasp_detect_force: 1.0      # 파지 추정 시작: 닫기 완료 후 그리퍼 서보 부하(N·m)가 이보다 큼 (한계 3.35)
+    grasp_confirm_steps: 3       #   위 조건이 연속으로 이만큼 step 유지되면 파지로 판단
+    grasp_release_force: 0.3     # 파지 추정 해제: 부하가 이보다 작아짐 (빈 그리퍼는 약 0)
+
+  perception:                    # 정책(student)이 보는 큐브 관측 (실물 탑 카메라 흉내). 판정·보상은 실제 상태 사용
+    mode: realistic              # realistic | ideal (ideal = 실제 상태 그대로, 디버깅용)
+    camera: top_view
+    period_s: 0.10               # 검출 주기 (10 Hz)
+    latency_s: 0.10              # 촬영 -> 검출 결과 도착 지연
+    xy_noise_m: 0.002            # 검출마다 독립인 위치 노이즈 (표준편차)
+    yaw_noise_rad: 0.05          # 약 3°
+    xy_bias_m: 0.0015            # 에피소드마다 고정되는 보정 오차 (표준편차)
+    dropout: 0.05                # 보이는데도 검출을 놓칠 확률
+    # 가려짐 (2026-12-18 실물 bag field_logs/trial_01v2_1413을 장면에 재생해 맞춤):
+    #   광선 시작점에서 큐브 윗면 n x n 격자 점으로 광선을 쏴, 보이는 비율이 min_visible_fraction 미만이면 검출 실패.
+    #   예전 규칙(top_view 위치, 5점 중 3점)은 실물이 놓친 상태의 96%를 '보임'으로 판정해, 그리퍼가 큐브를 덮은 채
+    #   검출이 끊기는 상황을 학습하지 못했다 (실물에서 정책이 그 자리에 멈춤).
+    #   기준값은 '공식 시작 자세에서는 보임(실물 사실)'을 지키면서 실물 검출과 가장 잘 갈리는 위치다.
+    #   기하로 설명되지 않는 실물 실패(색상 분할·YOLO)는 grasp point가 큐브 2 cm 안·중심 위 3 cm 아래일 때
+    #   near_gripper_dropout으로 더한다 (그 영역 실물 검출률 0.60, 나머지 0.92~1.0).
+    #   기준값 결과: 시작 자세 보임 0.99, 실물이 본 상태 0.98 검출, 실물이 놓친 상태 0.42 검출 (예전 규칙 0.96).
+    occlusion_grid: 5
+    min_visible_fraction: 0.80
+    camera_position_m: [0.28, 0.06, 0.45]     # 가림 광선 시작점 (base_link). 화면용 top_view 카메라는 그대로 둔다
+    near_gripper_dropout: 0.4
+    near_gripper_radius_m: 0.02
+    near_gripper_height_m: 0.03
+    age_scale_s: 1.0             # 관측의 '마지막 검출 후 경과 시간' 정규화 (이 값에서 1.0)
+
+  judge:
+    lift_height_m: 0.005         # 밑면 최저점이 작업면 위 5 mm 이상이면 '들어 올림'
+    # 2026-12-10: teacher_s13_v3이 큐브를 끌고 가다 목표 위에서만 5 mm를 넘겨 성공했다 (쥔 뒤 이동의 약 절반이 밑면 2 mm 미만).
+    carry_height_m: 0.015        # 목표 위에서 밑면이 15 mm 이상이어야 '운반'으로 인정 (reward.POTENTIAL carry_height_m과 같게)
+    max_low_travel_m: 0.03       # 운반 인정 전, 로봇이 닿은 채 밑면 15 mm 미만에서 큐브가 수평으로 30 mm 넘게 움직이면 실패
+    hold_time_s: 2.0
+    time_limit_s: 30.0
+    rest_height_tolerance_m: 0.002
+    rest_speed_mps: 0.01
+    upright_cosine: 0.985        # 약 10° 이내로 면이 바닥에 닿아 있을 것
+    fall_depth_m: 0.02
+
+  # 학습 회차의 시작 상태 (curriculum.py). 평가·벤치마크는 항상 full(공식 시작 조건)이다.
+  # 성공 조건(놓고 2초 유지)은 모든 단계에서 같다.
+  curriculum:
+    time_limit_s: {retreat: 6.0, release: 8.0, place: 10.0, carry: 18.0, close: 20.0, descend: 22.0, grasp: 24.0, full: 30.0}
+    held_grasp_height_m: [0.0045, 0.0075]   # 쥔 상태의 grasp point - 큐브 중심 높이
+    release: {xy_offset_m: 0.010, bottom_height_m: [0.003, 0.006]}
+    place: {xy_offset_m: 0.012, bottom_height_m: [0.006, 0.030]}
+    carry: {bottom_height_m: [0.008, 0.035]}
+    retreat: {hover_height_m: [0.0045, 0.030], xy_offset_m: 0.002, roll_error_rad: 0.08}
+    close: {hover_height_m: [0.0045, 0.008], xy_offset_m: 0.003, roll_error_rad: 0.08}
+    descend: {hover_height_m: [0.010, 0.020], xy_offset_m: 0.005, roll_error_rad: 0.20}
+    grasp: {hover_height_m: [0.020, 0.045], xy_offset_m: 0.008, roll_error_rad: 0.35}
+    settle_s: 0.30               # 쥔 상태를 만들 때 무중력으로 그리퍼를 닫는 시간
+    max_attempts: 16             # 실패하면 full로 대체
+
+  # 도메인 무작위화 (학습 전용). 회차마다 기준값에서 다시 뽑는다.
+  randomization:
+    cube_mass_scale: [0.7, 1.3]
+    friction_scale: [0.65, 1.0]
+    actuator_gain_scale: [0.6, 1.2]
+    sag_rad_per_nm: [0.0, 0.14]       # 서보 처짐 유연도. 0.14 = 실물 팔꿈치 처짐 3.2° (2026-12-12 측정)
+    command_delay_probabilities: [0.4, 0.4, 0.2]   # 0, 1, 2 step (50 ms씩)
+    joint_noise_rad: 0.004            # 측정 관절각 잡음 (표준편차)
+    joint_bias_rad: 0.008             # 회차마다 고정되는 관절 영점 오차 (표준편차)
+    camera_bias_std_m: [0.0005, 0.003]
+    # 가림 (perception 참고): 범위 평균에서 시작 자세 보임 0.92 (최소 0.81), 실물이 놓친 상태 기하 검출 0.60
+    camera_position_m: [[0.25, 0.34], [-0.10, 0.06], [0.45, 0.50]]   # 가림 광선 시작점 x, y, z
+    min_visible_fraction: [0.80, 0.96]
+    near_gripper_dropout: [0.2, 0.6]
+
+training:                             # 비대칭 PPO (train.py)
+  seed: 1
+  total_timesteps: 40000000
+  workers: 23                         # 환경 프로세스 수 (CPU 스레드 - 1). 24스레드 GPU PC 기준, 01v2는 11
+  n_envs: 69                          # 프로세스당 3개 (환경마다 약 160 MB). 01v2는 33
+  n_steps: 128                        # rollout 하나 = 128 x 69 = 8832 step (01v2: 256 x 33 = 8448)
+  batch_size: 1104                    # 8832 / 8
+  n_epochs: 5
+  learning_rate: [0.0003, 0.00005]    # 시작 -> 끝 (선형)
+  gamma: 0.99
+  gae_lambda: 0.95
+  clip_range: 0.2
+  target_kl: 0.02
+  ent_coef: 0.001
+  vf_coef: 0.5
+  max_grad_norm: 1.0
+  log_std_init: -1.4                  # 표준편차 0.25. 0.6이면 쥔 큐브를 끌거나 놓은 큐브를 쳐서, 쥐기·놓기가 손해가 된다
+  actor_network: [256, 256, 128]
+  critic_network: [512, 256, 128]
+  observation_history: 4              # actor가 보는 최근 관측 수 (0.2 s)
+  # 시작 상태 비율: 학습 진행률 ramp 구간에서 start -> end로 선형 변화
+  start_states:
+    start: {retreat: 0.10, release: 0.12, place: 0.12, carry: 0.14, close: 0.16, descend: 0.12, grasp: 0.12, full: 0.12}
+    end:   {retreat: 0.02, release: 0.03, place: 0.04, carry: 0.05, close: 0.04, descend: 0.04, grasp: 0.05, full: 0.73}
+    ramp: [0.15, 0.6]
+  randomization_ramp: [0.1, 0.45]     # 진행률 이 구간에서 무작위화 폭 0.2 -> 1
+  penalty_ramp: [0.05, 0.4]           # 벌점 0.2 -> 1 (Isaac Lab CurriculumCfg와 같은 목적)
+  drag_limit: {start: 4.0, ramp: [0.1, 0.4]}   # 학습 초기에만 끌기 실패 한도(30 mm)를 4배 -> 1배 (평가는 항상 1배)
+  validation_interval: 1000000
+  critic_warmup_steps: 1000000      # --init-actor: critic만 새로 만들므로 이 step 동안 actor를 고정하고 critic만 학습
+  validation_episodes: 40
+  validation_seed: 50000
+  validation_jobs: 4                  # 검증 동안 학습 프로세스도 메모리에 남아 있다 (11 GB PC)
+
+evaluation:
+  seeds: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]   # 평가 영상: Seed 0~9
