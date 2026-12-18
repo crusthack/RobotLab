@@ -37,7 +37,7 @@ task:
     action_scale_m: [0.008, 0.008, 0.006]
     roll_action_scale_rad: 0.15  # 행동[3] = 손목 yaw 이동 (step당 최대 0.15 rad)
     grasp_center_offset_local_m: [-0.008, 0.0, 0.0165]   # gripperframe -> 큐브 중심 (fixed jaw 안쪽 면 z≈0 + 반폭 12.5 + 여유 4 mm)
-    target_tilt_deg: 35.0        # 접근축의 수직 대비 기울기 (IK 2순위 목표, 고정 제약)
+    target_tilt_deg: 45.0        # 접근축의 수직 대비 기울기 (IK 2순위 목표, 고정 제약)
     orientation_weight: 1.0
     ik_iterations: 30
     ik_damping: 0.015
@@ -135,8 +135,8 @@ training:                             # 비대칭 PPO (train.py)
   total_timesteps: 40000000
   workers: 11                         # 환경 프로세스 수 (CPU 스레드 - 1)
   n_envs: 33                          # 프로세스당 3개 (환경마다 약 160 MB)
-  n_steps: 256
-  batch_size: 1056
+  n_steps: 128
+  batch_size: 1104
   n_epochs: 5
   learning_rate: [0.0003, 0.00005]    # 시작 -> 끝 (선형)
   gamma: 0.99
