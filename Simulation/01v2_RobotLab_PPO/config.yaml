@@ -72,7 +72,20 @@ task:
     yaw_noise_rad: 0.05          # 약 3°
     xy_bias_m: 0.0015            # 에피소드마다 고정되는 보정 오차 (표준편차)
     dropout: 0.05                # 보이는데도 검출을 놓칠 확률
-    min_visible_points: 3        # 윗면 5점 중 카메라에서 보여야 하는 점 수 (미만이면 가려짐)
+    # 가려짐 (2026-12-18 실물 bag field_logs/trial_01v2_1413을 장면에 재생해 맞춤):
+    #   광선 시작점에서 큐브 윗면 n x n 격자 점으로 광선을 쏴, 보이는 비율이 min_visible_fraction 미만이면 검출 실패.
+    #   예전 규칙(top_view 위치, 5점 중 3점)은 실물이 놓친 상태의 96%를 '보임'으로 판정해, 그리퍼가 큐브를 덮은 채
+    #   검출이 끊기는 상황을 학습하지 못했다 (실물에서 정책이 그 자리에 멈춤).
+    #   기준값은 '공식 시작 자세에서는 보임(실물 사실)'을 지키면서 실물 검출과 가장 잘 갈리는 위치다.
+    #   기하로 설명되지 않는 실물 실패(색상 분할·YOLO)는 grasp point가 큐브 2 cm 안·중심 위 3 cm 아래일 때
+    #   near_gripper_dropout으로 더한다 (그 영역 실물 검출률 0.60, 나머지 0.92~1.0).
+    #   기준값 결과: 시작 자세 보임 0.99, 실물이 본 상태 0.98 검출, 실물이 놓친 상태 0.42 검출 (예전 규칙 0.96).
+    occlusion_grid: 5
+    min_visible_fraction: 0.80
+    camera_position_m: [0.28, 0.06, 0.45]     # 가림 광선 시작점 (base_link). 화면용 top_view 카메라는 그대로 둔다
+    near_gripper_dropout: 0.4
+    near_gripper_radius_m: 0.02
+    near_gripper_height_m: 0.03
     age_scale_s: 1.0             # 관측의 '마지막 검출 후 경과 시간' 정규화 (이 값에서 1.0)
 
   judge:
@@ -112,6 +125,10 @@ task:
     joint_noise_rad: 0.004            # 측정 관절각 잡음 (표준편차)
     joint_bias_rad: 0.008             # 회차마다 고정되는 관절 영점 오차 (표준편차)
     camera_bias_std_m: [0.0005, 0.003]
+    # 가림 (perception 참고): 범위 평균에서 시작 자세 보임 0.92 (최소 0.81), 실물이 놓친 상태 기하 검출 0.60
+    camera_position_m: [[0.25, 0.34], [-0.10, 0.06], [0.45, 0.50]]   # 가림 광선 시작점 x, y, z
+    min_visible_fraction: [0.80, 0.96]
+    near_gripper_dropout: [0.2, 0.6]
 
 training:                             # 비대칭 PPO (train.py)
   seed: 1

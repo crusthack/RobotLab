@@ -61,7 +61,10 @@ class PickPlaceEnv(gym.Env):
         self.judge = PickPlaceJudge(JudgeConfig.from_config(task))
         self.perception_config = PerceptionConfig.from_config(task)
         self._nominal_bias_std = self.perception_config.xy_bias_m
+        self._nominal_occlusion = (self.perception_config.camera_position_m, self.perception_config.min_visible_fraction,
+                                   self.perception_config.near_gripper_dropout)
         self.detector = SimTopCameraDetector(self.scene, self.perception_config)
+        self.detector.grasp_point = lambda: self.controller.grasp_point(self.scene.data)   # 실제 손 위치 (가림 판정용)
         self.tracker = CubeTracker(task["surface_z_m"], float(self.scene.cube_half[2]))
         self._cube_estimate = self.tracker.estimate
         self._reward = StagedReward(float(self.full_config["training"]["gamma"]))
@@ -148,6 +151,8 @@ class PickPlaceEnv(gym.Env):
 
     def _apply_randomization(self) -> None:
         self.perception_config.xy_bias_m = self._nominal_bias_std
+        (self.perception_config.camera_position_m, self.perception_config.min_visible_fraction,
+         self.perception_config.near_gripper_dropout) = self._nominal_occlusion
         self._set_sample(self._fixed_dynamics)
         if not self.randomize:
             return
@@ -163,6 +168,17 @@ class PickPlaceEnv(gym.Env):
         })
         self.perception_config.xy_bias_m = self._nominal_bias_std + k * (
             float(rng.uniform(*r["camera_bias_std_m"])) - self._nominal_bias_std)
+        # 가림: 카메라 위치(광선 시작점)와 보여야 하는 윗면 비율. 기준값에서 k만큼 범위 쪽으로 넓힌다.
+        nominal_camera, nominal_fraction, nominal_near = self._nominal_occlusion
+        if nominal_camera is not None and "camera_position_m" in r:
+            box = np.asarray(r["camera_position_m"], dtype=np.float64)
+            self.perception_config.camera_position_m = nominal_camera + k * (rng.uniform(box[:, 0], box[:, 1]) - nominal_camera)
+        if "min_visible_fraction" in r:
+            self.perception_config.min_visible_fraction = nominal_fraction + k * (
+                float(rng.uniform(*r["min_visible_fraction"])) - nominal_fraction)
+        if "near_gripper_dropout" in r:
+            self.perception_config.near_gripper_dropout = nominal_near + k * (
+                float(rng.uniform(*r["near_gripper_dropout"])) - nominal_near)
         m, s, n, sample = self.scene.model, self.scene, self._nominal, self._sample
         m.body_mass[s.cube_body] = n["mass"] * sample["cube_mass_scale"]
         m.body_inertia[s.cube_body] = n["inertia"] * sample["cube_mass_scale"]
